@@ -1,0 +1,1004 @@
+{
+  "snapshot": "26474873",
+  "scope": {
+    "wiki_root": "D:\\Code\\dst-wiki-develop\\dst-wiki\\wiki",
+    "page_scope": "all",
+    "pages": 2079,
+    "prefabs": 986,
+    "indexes": 116,
+    "registrations": 0,
+    "changed": null
+  },
+  "checks": {
+    "page_scope": "all",
+    "alias_ownership": "suspected-only",
+    "coverage_gaps": "skipped",
+    "backlinks": "checked",
+    "indexes": "checked",
+    "snapshot_source": "build-file"
+  },
+  "counts": {
+    "total": 81,
+    "error": 0,
+    "warning": 5,
+    "info": 76,
+    "by_code": {
+      "alias-shared-phrase": 76,
+      "index-budget-reminder": 5
+    }
+  },
+  "unresolved": {
+    "total": 0,
+    "registrations": 0,
+    "pages": 0,
+    "backlinks": 0,
+    "backlink_ambiguous": 0,
+    "backlink_unrecognized": 0,
+    "backlink_missing": 0
+  },
+  "hits_total": 81,
+  "shown": 5,
+  "truncated": false,
+  "omitted": 76,
+  "findings": [
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "page": "reference/components/topics/character.md",
+      "name": null,
+      "line": null,
+      "message": "62 table data rows (not physical lines), 156 physical lines / 12274 bytes; reminder 60 rows / 12288 bytes, hard limit 240 physical lines / 24576 bytes",
+      "pages": [
+        "reference/components/topics/character.md"
+      ]
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "page": "reference/components/topics/world-creatures.md",
+      "name": null,
+      "line": null,
+      "message": "70 table data rows (not physical lines), 150 physical lines / 13430 bytes; reminder 60 rows / 12288 bytes, hard limit 240 physical lines / 24576 bytes",
+      "pages": [
+        "reference/components/topics/world-creatures.md"
+      ]
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "page": "reference/prefabs/carnival-event-index.md",
+      "name": null,
+      "line": null,
+      "message": "18 table data rows (not physical lines), 36 physical lines / 19634 bytes; reminder 60 rows / 12288 bytes, hard limit 240 physical lines / 24576 bytes",
+      "pages": [
+        "reference/prefabs/carnival-event-index.md"
+      ]
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "page": "reference/prefabs/crockpot-foods-index.md",
+      "name": null,
+      "line": null,
+      "message": "35 table data rows (not physical lines), 53 physical lines / 14122 bytes; reminder 60 rows / 12288 bytes, hard limit 240 physical lines / 24576 bytes",
+      "pages": [
+        "reference/prefabs/crockpot-foods-index.md"
+      ]
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "page": "reference/prefabs/index.md",
+      "name": null,
+      "line": null,
+      "message": "45 table data rows (not physical lines), 237 physical lines / 20100 bytes; reminder 60 rows / 12288 bytes, hard limit 240 physical lines / 24576 bytes",
+      "pages": [
+        "reference/prefabs/index.md"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "key": "reference/components/topics/character.md",
+      "count": 1,
+      "pages": [
+        "reference/components/topics/character.md"
+      ],
+      "pages_total": 1
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "key": "reference/components/topics/world-creatures.md",
+      "count": 1,
+      "pages": [
+        "reference/components/topics/world-creatures.md"
+      ],
+      "pages_total": 1
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "key": "reference/prefabs/carnival-event-index.md",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/carnival-event-index.md"
+      ],
+      "pages_total": 1
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "key": "reference/prefabs/crockpot-foods-index.md",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/crockpot-foods-index.md"
+      ],
+      "pages_total": 1
+    },
+    {
+      "code": "index-budget-reminder",
+      "severity": "warning",
+      "key": "reference/prefabs/index.md",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/index.md"
+      ],
+      "pages_total": 1
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "Alarming Clock",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/pocketwatch.md",
+        "reference/prefabs/pocketwatch_weapon_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "Calibrated Perceiver",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/monkey-holo.md",
+        "reference/prefabs/wagstaff-tools.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "Houndius Shootius",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/boss-parts.md",
+        "reference/prefabs/eyeturret.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "万圣夜落叶堆",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/leafpile.md",
+        "reference/prefabs/leafpile_spawn_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "亮茄炸弹",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/shatter.md",
+        "reference/prefabs/throwables.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "传送伞",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/umbrella.md",
+        "reference/prefabs/winona_battery_high_shatterfx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "充能奔雷矛",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/event-weapons.md",
+        "reference/prefabs/spear_gungnir_lungefx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "光芒投泥带",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/character-gear-extra.md",
+        "reference/prefabs/wurt_shadow_merm_planar_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "冲滩水洼",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/flotsam_puddle.md",
+        "reference/prefabs/splash_green.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "冷星",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/opalstaff.md",
+        "reference/prefabs/staffcoldlight.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "减速弹药",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/slingshot-ammo.md",
+        "reference/prefabs/slingshotammo_purebrilliance_debuff_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "出生烟",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/lavaarena_portal_player_fx.md",
+        "reference/prefabs/small_puff.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "刷牛毛",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/beefalo.md",
+        "reference/prefabs/beefalowool.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "剃牛毛",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/beefalo.md",
+        "reference/prefabs/beefalowool.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "南瓜炸弹",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/shatter.md",
+        "reference/prefabs/throwables.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "变身烟",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/small_puff.md",
+        "reference/prefabs/werebeaver_transform_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "命中火花",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/hitsparks_fx.md",
+        "reference/prefabs/sparks.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "外围 FX 族",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/carnival_sparkle_bush.md",
+        "reference/prefabs/damp_trail.md",
+        "reference/prefabs/gestalt_trail.md",
+        "reference/prefabs/impact.md",
+        "reference/prefabs/king_cane_fx.md",
+        "reference/prefabs/nightmarelightfx.md",
+        "reference/prefabs/raindrop.md",
+        "reference/prefabs/saddle_shadow_fx.md",
+        "reference/prefabs/shadow_despawn.md"
+      ],
+      "pages_total": 9
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "大理石雕像",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/chess-sculpture-bodies.md",
+        "reference/prefabs/world-statues.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "天灯",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/floatinglantern.md",
+        "reference/prefabs/lunarrift_terraformer_visual.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "奔雷矛",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/event-weapons.md",
+        "reference/prefabs/spear_gungnir_lungefx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "完全正常的树",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/cave-banana-living-marsh-trees.md",
+        "reference/prefabs/special-tree-planting.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "巨型作物称重",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/giant-crops.md",
+        "reference/prefabs/trophyscale_fish.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "干月树花",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/dried-plants.md",
+        "reference/prefabs/moontree-blossom.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "开包特效",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/bundle_unwrap.md",
+        "reference/prefabs/carnival_confetti_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "强抢袋",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/wortox-nabbag.md",
+        "reference/prefabs/wortox_soulecho_buff_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "技能书",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/books-creature-and-web.md",
+        "reference/prefabs/books-farming-and-research.md",
+        "reference/prefabs/books-weather-and-light.md"
+      ],
+      "pages_total": 3
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "投掷武器",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/boomerang.md",
+        "reference/prefabs/throwables.md",
+        "reference/prefabs/voidcloth_boomerang.md"
+      ],
+      "pages_total": 3
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "护士蜘蛛",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/spider-creatures.md",
+        "reference/prefabs/spider_heal_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "捆绑物资",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/bundle.md",
+        "reference/prefabs/bundle_unwrap.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "施法特效",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/fx_book_moon.md",
+        "reference/prefabs/staffcastfx.md",
+        "reference/prefabs/wurt_casting_fx.md"
+      ],
+      "pages_total": 3
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗夜剑皮肤特效",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/nightsword_cotl_fx.md",
+        "reference/prefabs/nightsword_curve_fx.md",
+        "reference/prefabs/nightsword_lightsbane_fx.md",
+        "reference/prefabs/nightsword_sharp_fx.md",
+        "reference/prefabs/nightsword_wizard_fx.md"
+      ],
+      "pages_total": 5
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗影仆人",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/shadowwaxwell.md",
+        "reference/prefabs/waxwelljournal.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗影伞",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/umbrella.md",
+        "reference/prefabs/voidcloth_boomerang_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗影囚牢",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/shadow_pillar.md",
+        "reference/prefabs/waxwelljournal.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗影收割者",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/voidcloth_boomerang_fx.md",
+        "reference/prefabs/voidcloth_scythe.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗影角斗士",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/shadowwaxwell.md",
+        "reference/prefabs/waxwelljournal.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "暗影陷阱",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/shadow_trap.md",
+        "reference/prefabs/waxwelljournal.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "极光",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/opalstaff.md",
+        "reference/prefabs/staffcoldlight.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "极地熊獾桶",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/beargerfur-sack.md",
+        "reference/prefabs/beargerfur_sack_frost_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "校准观察机",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/monkey-holo.md",
+        "reference/prefabs/wagstaff-tools.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "格罗姆的黏液",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/glommer-flower.md",
+        "reference/prefabs/glommer-were-ember.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "格罗姆雕像",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/glommer-flower.md",
+        "reference/prefabs/statueglommer.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "治疗黏团",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/spider-remedies.md",
+        "reference/prefabs/spider_heal_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "浮木",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/coastal-trees-and-roots.md",
+        "reference/prefabs/driftwood-livinglog.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "海洋漂浮物",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/ocean-whirlpools.md",
+        "reference/prefabs/oceanfishableflotsam.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "海面水花",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/ocean_splash_med1.md",
+        "reference/prefabs/splash.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "灵魂容器",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/graveurn.md",
+        "reference/prefabs/wortox-souljar.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "狂热焚烧",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/glommer-were-ember.md",
+        "reference/prefabs/willow_shadow_flame.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "生物扫描分析仪",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/wx78-scanner.md",
+        "reference/prefabs/wx78_big_spark.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "疙瘩树",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/coastal-trees-and-roots.md",
+        "reference/prefabs/oceantree_ripples_short.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "眼球伞",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/boss-parts.md",
+        "reference/prefabs/hats-environment.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "眼睛炮塔",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/boss-parts.md",
+        "reference/prefabs/eyeturret.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "矮星",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/stafflight.md",
+        "reference/prefabs/yellowstaff.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "石果灌木丛",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/plantables-remaining.md",
+        "reference/prefabs/rock-avocado-fruit.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "硝石堆",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/ice_puddle.md",
+        "reference/prefabs/pond-and-oasis.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "红包",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/bundle.md",
+        "reference/prefabs/kitcoon-den.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "纯粹恐惧弹药",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/slingshot-ammo.md",
+        "reference/prefabs/slingshotammo_purebrilliance_debuff_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "纯粹辉煌弹药",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/slingshot-ammo.md",
+        "reference/prefabs/slingshotammo_purebrilliance_debuff_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "绝望投泥带",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/character-gear-extra.md",
+        "reference/prefabs/wurt_shadow_merm_planar_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "绳桥",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/rope-bridge.md",
+        "reference/prefabs/rope_bridge_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "群聚恐怖",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/charlie_boss_aoe_flame_fx.md",
+        "reference/prefabs/slingshotammo_purebrilliance_debuff_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "胡萝卜",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/carrat.md",
+        "reference/prefabs/farm-crops-staple.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "薇诺娜的宝石发电机",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/winona-batteries.md",
+        "reference/prefabs/winona_battery_high_shatterfx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "薇诺娜的聚光灯",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/winona-spotlight.md",
+        "reference/prefabs/winona_battery_high_shatterfx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "警钟",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/pocketwatch.md",
+        "reference/prefabs/pocketwatch_weapon_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "读书",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/books-creature-and-web.md",
+        "reference/prefabs/books-farming-and-research.md",
+        "reference/prefabs/books-weather-and-light.md"
+      ],
+      "pages_total": 3
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "读书特效",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/book_fx.md",
+        "reference/prefabs/fx_book_moon.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "身体护甲",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/armor-boss.md",
+        "reference/prefabs/armor-classic.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "避雷针特效",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/lightning_rod_fx.md",
+        "reference/prefabs/waterplant_destroy.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "部署包",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/carnival-decor.md",
+        "reference/prefabs/farm-plow.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "阴郁回旋镖",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/voidcloth_boomerang.md",
+        "reference/prefabs/voidcloth_boomerang_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "附魔女巫扫帚",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/tools-misc.md",
+        "reference/prefabs/witchbroom_fx.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "隆起的土堆",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/cavehole_flick.md",
+        "reference/prefabs/mole.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "高饥饿汤",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/crockpot-bone-soup-and-moqueca.md",
+        "reference/prefabs/crockpot-mandrake-soup.md"
+      ],
+      "pages_total": 2
+    },
+    {
+      "code": "alias-shared-phrase",
+      "severity": "info",
+      "key": "鱼群",
+      "count": 1,
+      "pages": [
+        "reference/prefabs/antchovies.md",
+        "reference/prefabs/ocean-fish.md"
+      ],
+      "pages_total": 2
+    }
+  ],
+  "passed": true,
+  "exit_reason": "non-blocking"
+}
