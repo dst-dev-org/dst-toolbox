@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+scripts/fullmoon-dst/target/
+scripts/vendor/lsp-dst/
+output/
+scripts/output/
+/scripts/tools/verify/*.err
+/scripts/tools/verify/*.json
+dst-wiki.local.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

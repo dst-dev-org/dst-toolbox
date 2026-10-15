@@ -1,0 +1,9 @@
+# Normalize text line endings across Windows, macOS, and Linux.
+* text=auto eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Preserve extraction-fixture byte positions and deliberate CRLF across checkouts.
+scripts/tests/fixtures/extraction/*.lua -text -eol
+scripts/tests/fixtures/extraction/utf8-crlf.lua whitespace=cr-at-eol
