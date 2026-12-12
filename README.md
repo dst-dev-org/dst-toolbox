@@ -2,7 +2,7 @@
 
 独立的 DST Lua 5.1 提取、索引、校验和 LuaCATS／fork 维护工具。普通模组开发、Markdown 查询与案例／陷阱增修不要求本仓。原 scripts 布局保留，所有知识输入从显式参数或用户 `~/.dst-wiki/config.json` 定位，四仓无需相邻。
 
-当前功能满足下一阶段，暂时冻结一般功能演进；按明确任务补充必要检查与只读迁移预览。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
+专服测试专项已开放，其他一般功能演进仍冻结；按明确任务补充必要检查与只读迁移预览。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
 
 ## 目录与依赖
 
@@ -25,6 +25,10 @@ cargo build --locked --release --manifest-path scripts/fullmoon-dst/Cargo.toml
 ```
 
 下文 K＝知识仓、S＝知识库维护 Skill 的实际绝对路径；占位符须替换，python 选择已有环境（Windows 为 `.venv/Scripts/python.exe`，macOS／Linux 为 `.venv/bin/python`）。命令从工具仓执行，跨工作目录使用脚本绝对路径即可。源码准备已经随两个 Skill 安装，Windows 用 `scripts/setup_raw.ps1 -KnowledgeRoot <K>`、macOS／Linux 用 `scripts/setup_raw.sh --knowledge-root <K>`，不要求本工具仓。
+
+## 可选的专服无头测试
+
+独立命令使用 Python 3.10+ 标准库与本机 343050 专服。已配置专服根时运行 `python scripts/tools/verify/run_dst_server.py --mod ./my_mod`。支持多模组配置、原版模板或全新建世、Lua 同步与跨帧断言、保存退出与同档二启。使用前阅读[运行边界、平台状态和 JSON 契约](references/server-test.md)。
 
 ## facts 与源码索引
 
