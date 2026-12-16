@@ -10,7 +10,7 @@
 - read 不依赖缓存，实际返回当前文件的章节行区间、元数据、父章节前提、快速判断／适用条件和验证记录／边界。同页目标合并去重，超预算整项省略并报告截断，不切代码；按需另取陷阱和接口，已有页修改继续先读全文。
 - [validate_page.py](../../../scripts/tools/verify/validate_page.py) 保留单页草稿模式，默认全库检查标签、大小／链接／锚点、叶级表格登记、父入口／循环与 Top 30 数量／去重／active。跨主题正文链接不代替登记，归档页可移出正常导航。
 
-工具归 `scripts/tools/wiki/`，复用原页面校验与既有 PyYAML，没有新依赖、codegraph、数据库或服务。可显式指定知识／源码根和缓存路径；其余工具的独立仓分发仍是后续计划。基础 Markdown 查询、案例／陷阱维护继续不要求 Python。使用说明按需读 [Wiki 查询](../../../.claude/skills/dst-wiki/references/search-wiki.md)，AGENTS／CLAUDE／SKILL 入口未增负担。
+工具归 `scripts/tools/wiki/`，复用原页面校验与既有 PyYAML，没有新依赖、codegraph、数据库或服务。可显式指定知识／源码根和缓存路径；其余工具的独立仓分发仍是后续计划。基础 Markdown 查询、案例／陷阱维护继续不要求 Python。使用说明按需读 Wiki 查询说明（原链接 `.claude/skills/dst-wiki/references/search-wiki.md`；现 `dst-wiki-skill/references/query/search-wiki.md`），AGENTS／CLAUDE／SKILL 入口未增负担。
 
 ## 验证
 
@@ -50,4 +50,4 @@
 
 缓存检查证明当前 Wiki 与构建输入一致；`--build` 仅比较用户已核对的版本标识与页版本，相同不证明源码证据未变。源码区间失效／影响分析留 W06。标签／索引通过、关键词命中或 LuaLS 通过均不证明行为或游戏运行；没有自动整页生成／更新。
 
-第一份 `new-item` 骨架随后核验并交付，再与斧头／手杖已有机制修改任务验证组装上下文和源码／仅机制／骨架＋机制路径。暖石恒温、持有者灯光／精神、范围和共用清理仍需具体内容建设与运行缺口记录；真实任务扩展、Top 30 导航成本、准确 token 或明确代理测量继续按 [PLAN](../../../PLAN.md#w05真实方案与检索闭环) 推进。
+第一份 `new-item` 骨架随后核验并交付，再与斧头／手杖已有机制修改任务验证组装上下文和源码／仅机制／骨架＋机制路径。暖石恒温、持有者灯光／精神、范围和共用清理仍需具体内容建设与运行缺口记录；真实任务扩展、Top 30 导航成本、准确 token 或明确代理测量继续按 [PLAN](../../../PLAN.md) 推进。

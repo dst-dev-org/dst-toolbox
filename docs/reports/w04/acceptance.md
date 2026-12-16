@@ -1,13 +1,13 @@
 # 类型与知识页试点验收
 
-日期：2026-10-11；W04 的两份试点及发布／固定引用完成。前一轮状态保留在 [finiteuses 首轮检视](finiteuses.md)，环境与版本以 [环境说明](../../../.claude/references/environment.md) 为准。游戏运行未执行，W05 检索与真实任务验收尚未开始。
+日期：2026-10-11；W04 的两份试点及发布／固定引用完成。前一轮状态保留在 [finiteuses 首轮检视](finiteuses.md)，环境与版本以 [环境说明](../../../references/environment.md) 为准。游戏运行未执行，W05 检索与真实任务验收尚未开始。
 
 ## 交付范围
 
 | 组件 | 正式 reviews | 导出范围 | 投影采用条目 | Wiki |
 |---|---:|---|---:|---|
-| finiteuses | 83 | 8 个字段、19 个实际方法 | 76 | [组件页](../../../wiki/reference/components/finiteuses.md)；原版斧头总次数接入 |
-| equippable | 93 | 17 个声明／属性字段、18 个实际方法 | 80 | [组件页](../../../wiki/reference/components/equippable.md)；原版手杖装备速度／精神贡献接入 |
+| finiteuses | 83 | 8 个字段、19 个实际方法 | 76 | 组件页（原链接 `../../../wiki/reference/components/finiteuses.md`；现知识仓 `wiki/reference/components/finiteuses.md`）；原版斧头总次数接入 |
+| equippable | 93 | 17 个声明／属性字段、18 个实际方法 | 80 | 组件页（原链接 `../../../wiki/reference/components/equippable.md`；现知识仓 `wiki/reference/components/equippable.md`）；原版手杖装备速度／精神贡献接入 |
 
 两份导出均无缺失 facets、冲突或失效证据；投影仅采用字段、参数、可空／省略、返回和摘要条目，其他行为依据继续保留在 reviews／resolved，不因不进入声明而丢弃。两个源码 Class 均无真实基类，声明没有继承 component_base，也没有补造公共编辑器可选钩子。
 
@@ -34,7 +34,7 @@
 - W01 历史 bundles 和 W02 基准来源字节检查通过；历史外部注解另按原 commit 导出检查，不以新 fork 代替原字节。没有因为此轮改注解而重写旧参考数据。
 - **游戏未运行**：两个案例保持 source-reviewed。客户端预测／多人显示／骑乘、角色精神差异、旧存档／删除／重载和模组冲突未做实际运行验收；实际 token 收益尚未测量。
 
-本地最终生成和诊断报告在 `scripts/output/w04-equippable-20261011/`，备份在 `scripts/output/backups/w04-equippable-20261011/`；均忽略，不作为查询／发布依赖。工具命令以 [工具箱说明](../../../scripts/README.md#类型导出与最小页面校验) 为准；初次未命中的诊断报告保留为本次排查记录，不当成功结果。
+本地最终生成和诊断报告在 `scripts/output/w04-equippable-20261011/`，备份在 `scripts/output/backups/w04-equippable-20261011/`；均忽略，不作为查询／发布依赖。工具命令以 [工具箱说明](../../../scripts/README.md) 为准；初次未命中的诊断报告保留为本次排查记录，不当成功结果。
 
 ## 发布与复现
 

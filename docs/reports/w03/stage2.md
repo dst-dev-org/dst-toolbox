@@ -40,7 +40,7 @@ health 排版 facts 约 296 KiB，比首层更大，是工具内部可重建缓�
 
 ## 复现与下一步
 
-先按 [ENVIRONMENT](../../../.claude/references/environment.md) 构建 binary；输出目录须为空。
+先按 [ENVIRONMENT](../../../references/environment.md) 构建 binary；输出目录须为空。
 
 以下命令路径已同步工具箱布局，历史版本、验收数字与结论保留。
 

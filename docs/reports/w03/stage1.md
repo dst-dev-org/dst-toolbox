@@ -1,6 +1,6 @@
 # 首个 facts 输出与契约检视
 
-日期：2026-10-10；生产者 `fullmoon-dst 0.2.0`，Full Moon `3.0.0 / lua51`，契约 `1.0.0`，源码 Steam buildid `25643519`。本页记录本轮交付与检视，不进入默认知识查询。规则见 [输出契约](../../../.claude/references/output-format.md)，后续验收见 [PLAN](../../../PLAN.md)。
+日期：2026-10-10；生产者 `fullmoon-dst 0.2.0`，Full Moon `3.0.0 / lua51`，契约 `1.0.0`，源码 Steam buildid `25643519`。本页记录本轮交付与检视，不进入默认知识查询。规则见 [输出契约](../../../references/output-format.md)，后续验收见 [PLAN](../../../PLAN.md)。
 
 这是 0.2.0 的历史阶段结果；当前 0.3.0 已扩展字段／属性／别名／guards，并补全当时延后的注释，见 [第二层检视](stage2.md)。复核旧产物时 `verify_extraction.py` 加 `--stage 1`，当前命令默认比较第二层；以下历史数字和限制不重写成新结果。
 
@@ -38,7 +38,7 @@ health 的排版 JSON 为约 91 KiB，属于内部缓存；定义 anchors 和全
 
 ## 复现
 
-构建环境见 [ENVIRONMENT](../../../.claude/references/environment.md)。从仓库根执行，输出目录必须为空；重复复现选择新目录，保留旧产物及其覆盖报告。
+构建环境见 [ENVIRONMENT](../../../references/environment.md)。从仓库根执行，输出目录必须为空；重复复现选择新目录，保留旧产物及其覆盖报告。
 
 以下命令路径已同步工具箱布局，历史版本、验收数字与结论保留。
 

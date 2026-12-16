@@ -1,6 +1,6 @@
 # 最小源码提取与关系索引验收
 
-日期：2026-10-10；生产者 `fullmoon-dst 0.4.0`，契约 `1.0.0`，Full Moon `3.0.0 / lua51`，Rust `1.99.0 / x86_64-pc-windows-msvc`，源码 Steam buildid `25643519`。依赖、原 W02 清单、raw 与 fork pin 保留。本页接续 [第二层](stage2.md)，只在维护／回归时读取；用法见 [源码查询](../../../.claude/skills/dst-wiki/references/query-source.md)，进度见 [PLAN](../../../PLAN.md)。
+日期：2026-10-10；生产者 `fullmoon-dst 0.4.0`，契约 `1.0.0`，Full Moon `3.0.0 / lua51`，Rust `1.99.0 / x86_64-pc-windows-msvc`，源码 Steam buildid `25643519`。依赖、原 W02 清单、raw 与 fork pin 保留。本页接续 [第二层](stage2.md)，只在维护／回归时读取；用法见源码查询说明（原链接 `.claude/skills/dst-wiki/references/query-source.md`；现 `dst-wiki-skill/references/query/query-source.md`），进度见 [PLAN](../../../PLAN.md)。
 
 ## 交付范围
 
@@ -36,7 +36,7 @@ health 最终为 96 symbols／490 anchors、374 records（139 call／127 assignm
 
 ## 复现
 
-先按 [环境说明](../../../.claude/references/environment.md) 准备工具链；输出目录须不存在或为空。显式失败输入使 parse_scripts 返回 1，仍须继续检查其 failed facts，不能忽略或删除。
+先按 [环境说明](../../../references/environment.md) 准备工具链；输出目录须不存在或为空。显式失败输入使 parse_scripts 返回 1，仍须继续检查其 failed facts，不能忽略或删除。
 
 以下命令路径已同步工具箱布局，原验收版本、数字与保留边界不变。
 
@@ -50,4 +50,4 @@ cargo build --locked --manifest-path scripts/fullmoon-dst/Cargo.toml
 & .\.venv\Scripts\python.exe scripts/tools/verify/check_baselines.py scripts/tests/fixtures/baselines/pilots.json --facts-root scripts/output/w03-pilots-new/facts
 ```
 
-两套基准成功后再按 [索引维护](../../../.claude/references/source-index.md) 的 --all／build 命令扩展全量，按 [源码查询](../../../.claude/skills/dst-wiki/references/query-source.md) 验证结果。大型静态 table 输入使用 AST visitor 直接访问 token，避免 Full Moon 扁平 Node::tokens 的 Vec 移位开销；原字节／trivia 仍核对。行字节列通过换行位置索引换算，未改变 CRLF 或 UTF-8 证据契约。
+两套基准成功后再按 [索引维护](../../../references/source-index.md) 的 --all／build 命令扩展全量，按源码查询说明（原链接 `.claude/skills/dst-wiki/references/query-source.md`；现 `dst-wiki-skill/references/query/query-source.md`）验证结果。大型静态 table 输入使用 AST visitor 直接访问 token，避免 Full Moon 扁平 Node::tokens 的 Vec 移位开销；原字节／trivia 仍核对。行字节列通过换行位置索引换算，未改变 CRLF 或 UTF-8 证据契约。
