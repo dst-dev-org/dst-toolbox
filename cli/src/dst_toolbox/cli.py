@@ -6,11 +6,14 @@ import sys
 
 from . import __version__, assets
 from .assets import backend
+from .assets.anim import DIRECTIONS
 from .assets.atlas import xmlio
 from .errors import Problem
 from .output import render
 
 CONVERSIONS = (
+    "assets.batch",
+    "assets.atlas.preview",
     "assets.tex.pack",
     "assets.tex.unpack",
     "assets.atlas.pack",
@@ -19,10 +22,17 @@ CONVERSIONS = (
     "assets.build.unpack",
     "assets.anim.pack",
     "assets.anim.unpack",
+    "assets.anim.render",
+    "assets.anim.diff",
 )
 ACTIONS = (
     "capabilities",
     "doctor",
+    "assets.build.merge",
+    "assets.build.split",
+    "assets.build.replace",
+    "assets.binary.export",
+    "assets.binary.import",
     "assets.inspect",
     "assets.validate",
     "assets.atlas.inspect",
@@ -91,13 +101,31 @@ def parser():
         cmd.add_argument("--build", metavar="FILE", help="为纯 ANIM 指定 BILD 或 Build ZIP")
         if name == "inspect":
             cmd.add_argument("--details", action="store_true", help="包括时间线、名称表和顶点")
+    records = sub.add_parser("binary", help="ANIM 或 BILD 完整数据与 JSON 互转")
+    ops = records.add_subparsers(dest="operation", required=True)
+    for op in ("export", "import"):
+        record = ops.add_parser(op)
+        record.add_argument("file")
+        record.add_argument("--out", required=True)
+        if op == "export":
+            record.add_argument("--kind", choices=("anim", "build"), help="从 ZIP 选择成员")
+        else:
+            record.add_argument("--base", metavar="ZIP", help="仅替换指定 ZIP 的对应成员")
     tex = sub.add_parser("tex", help="转换单张 PNG 和 KTEX")
     operations = tex.add_subparsers(dest="operation", required=True)
     for op in ("pack", "unpack"):
         conversion_options(operations.add_parser(op), op)
+    batch = sub.add_parser("batch", help="平铺目录批量转换 PNG 或 TEX")
+    conversion_options(batch, "batch")
+    batch.add_argument("--to", required=True, choices=("png", "tex"))
+    batch.add_argument("--compression", choices=("dxt5", "rgba"))
+    batch.add_argument("--no-mipmaps", action="store_true")
     atlas = sub.add_parser("atlas", help="检查、拆分或创建单页图集")
     operations = atlas.add_subparsers(dest="operation", required=True)
     operations.add_parser("inspect").add_argument("file", metavar="XML")
+    page = operations.add_parser("preview", help="TEX 和 UV 候选框预览")
+    conversion_options(page, "preview")
+    page.add_argument("--uv-policy", choices=("auto", *xmlio.OFFSETS), default="auto")
     for op in ("pack", "unpack"):
         cmd = operations.add_parser(op)
         conversion_options(cmd, op)
@@ -111,7 +139,18 @@ def parser():
     conversion_options(pack, "pack")
     pack.add_argument("--strict", action="store_true", help="包围盒风险时停止")
     pack.add_argument("--allow-resize", action="store_true", help="允许 PNG 尺寸变化，保留像素枢轴")
-    anim = sub.add_parser("anim", help="JSON 或 SCML 编译、ZIP 反编译")
+    for op in ("merge", "split", "replace"):
+        edit = ops.add_parser(op)
+        edit.add_argument("file", metavar="BASE")
+        edit.add_argument("--out", required=True)
+        edit.add_argument("--name", required=op == "merge", help="输出 Build 名")
+        if op == "merge":
+            edit.add_argument("others", nargs="+", metavar="ZIP")
+        elif op == "split":
+            edit.add_argument("--symbol", required=True, action="append", help="选取 Symbol，可重复")
+        else:
+            edit.add_argument("--override", required=True, action="append", metavar="TARGET=ZIP:SYMBOL")
+    anim = sub.add_parser("anim", help="动画编译、反编译、预览与对比")
     ops = anim.add_subparsers(dest="operation", required=True)
     pack = ops.add_parser("pack", help="JSON 或 SCML → 新 ZIP")
     conversion_options(pack, "pack")
@@ -120,6 +159,22 @@ def parser():
     conversion_options(unpack, "unpack")
     unpack.add_argument("--build", metavar="FILE", help="纯 ANIM 的配套 Build ZIP")
     unpack.add_argument("--strict", action="store_true", help="仅发布重采样核验等价的工程")
+    preview = ops.add_parser("render", help="渲染单帧、PNG 序列、GIF 或缩略图")
+    conversion_options(preview, "render")
+    preview.add_argument("--bank", help="ANIM 中的 Bank 名")
+    preview.add_argument("--animation", help="动作名，不含方向后缀")
+    preview.add_argument("--facing", choices=DIRECTIONS)
+    mode = preview.add_mutually_exclusive_group()
+    mode.add_argument("--frame", type=int, help="从 0 开始，省略时输出完整动作")
+    mode.add_argument("--sheet", action="store_true", help="动作帧缩略图，省略选择条件时概览所有动作")
+    preview.add_argument("--build", action="append", default=[], metavar="ZIP", help="追加 Build，可重复")
+    preview.add_argument("--override", action="append", default=[], metavar="TARGET=ZIP:SYMBOL")
+    preview.add_argument("--show-bounds", action="store_true", help="显示原始与重算包围盒")
+    preview.add_argument("--show-pivots", action="store_true", help="标记各图层枢轴")
+    preview.add_argument("--show-layers", action="store_true", help="标记图层和遮挡顺序")
+    diff = ops.add_parser("diff", help="比较两个自含动画 ZIP，输出报告和像素差异图")
+    conversion_options(diff, "diff")
+    diff.add_argument("other", metavar="AFTER")
     return root
 
 
@@ -149,8 +204,8 @@ def execute(args, report):
     if not args.command:
         raise Problem("invalid_arguments", "请选择命令，使用 --help 查看用法", status=2)
     if args.command == "capabilities":
-        deps = {name: ["Pillow", "ktech"] for name in CONVERSIONS}
-        deps["assets.atlas.inspect"] = []
+        deps = {name: ["Pillow", "ktech"] if name in CONVERSIONS else []
+                for name in ACTIONS if name.startswith("assets.")}
         deps["assets.anim.unpack"].extend(["defusedxml", "klei-scml-stage", "krane"])
         for action, packages in deps.items():
             if action.startswith("assets.atlas."):
@@ -162,7 +217,8 @@ def execute(args, report):
             "scml_pack": ["Pillow", "ktech", "defusedxml", "klei-scml-stage"],
             "dependencies": deps,
             "xml_inspect": ["defusedxml"],
-            "formats": ["ZIP", "SCML", "ANIM v4", "BILD v6", "KTEX 2D DXT5/RGBA"],
+            "formats": ["ZIP", "SCML", "ANIM v4", "BILD v6", "KTEX 2D DXT5/RGBA",
+                        "PNG", "GIF", "Atlas XML", "JSON"],
         }, []
     if sys.version_info < MIN_PYTHON:
         raise Problem("unsupported_python", "请使用 Python 3.11 或更新版本", status=2, available=False)
@@ -182,21 +238,51 @@ def execute(args, report):
             "action": args.action,
             "available": True,
         }, []
+    if args.area == "build" and args.operation in ("merge", "split", "replace"):
+        from .assets.symbols import edit
+
+        data, report["artifacts"], warnings = edit.run(args)
+        return data, warnings
+    if args.area == "binary":
+        from .assets import records
+
+        data, report["artifacts"], warnings = records.convert(args)
+        return data, warnings
     if args.area == "inspect" and args.file.lower().endswith(".xml"):
         if args.build:
             raise Problem("unexpected_build", "XML 图集不接受 --build", status=2)
         return xmlio.inspect(args.file)
     if args.area == "atlas" and args.operation == "inspect":
         return xmlio.inspect(args.file)
-    if args.area in ("tex", "atlas", "build", "anim"):
+    if args.area in ("tex", "atlas", "build", "anim", "batch"):
         if not 1 <= args.timeout <= 600:
             raise Problem("invalid_arguments", "后端时限应为 1 至 600 秒", status=2)
         binary = requirements(report["command"], root)
+        if args.area == "batch":
+            from .assets import batch
+
+            data, report["artifacts"], warnings = batch.run(args, binary)
+            return data, warnings
+        if args.operation == "preview":
+            from .assets.atlas import preview
+
+            data, report["artifacts"], warnings = preview.run(args, binary)
+            return data, warnings
         if args.area == "tex":
             from .assets.texture import convert
 
             data, report["artifacts"] = convert(args, binary)
             return data, []
+        if args.operation == "diff":
+            from .assets.animation import diff
+
+            data, report["artifacts"], warnings = diff.run(args, binary)
+            return data, warnings
+        if args.operation == "render":
+            from .assets.animation.render import render_animation
+
+            data, report["artifacts"], warnings = render_animation(args, binary)
+            return data, warnings
         if args.area == "atlas":
             from .assets.atlas import convert as converter
         elif args.area == "anim":

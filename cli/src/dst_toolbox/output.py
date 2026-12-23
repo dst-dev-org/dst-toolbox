@@ -24,7 +24,16 @@ def text_lines(report):
         yield "只读格式  " + ", ".join(data["formats"])
         yield "转换依赖  Pillow, ktech  ·  XML 需要 defusedxml  ·  SCML 需要 klei-scml-stage，反编译另需 krane"
     elif report["artifacts"]:
-        if data.get("kind") == "scml":
+        if data.get("kind") == "batch":
+            yield f"{command}  ·  {data['count']} 个文件 → {data['to'].upper()}"
+        elif data.get("kind") == "build_edit":
+            yield f"{command}  ·  {data['name']}  ·  {data['symbol_count']} 个 Symbol，{data['page_count']} 页"
+        elif data.get("kind") == "binary":
+            yield f"{command}  ·  {data['format']} v{data['version']}  ·  {data['bytes']} B"
+        elif data.get("kind") == "diff":
+            verdict = "成员一致" if data["equal"] else "成员有变化"
+            yield f"{verdict}  ·  比较 {data['compared_frames']} 帧，{data['changed_pixels']} 个像素变化"
+        elif data.get("kind") == "scml":
             yield f"{command}  ·  {data['project']}  ·  {data['status']}"
         elif data.get("kind") in ("build", "combined"):
             yield f"{command}  ·  {data['symbol_count']} 个 Symbol，{data['frame_count']} 帧，{len(data['pages'])} 页"

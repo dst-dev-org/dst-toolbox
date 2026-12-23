@@ -86,6 +86,40 @@ def describe(build, pages):
     return symbols
 
 
+def expanded_records(build, pages):
+    """Legacy exporters could record SCML dimensions but write larger PNG rectangles."""
+    working = dict(build, symbols=deepcopy(build["symbols"]))
+    for _, frame in frames(working["symbols"]):
+        start = frame["vertex_start"]
+        vertices = build["vertices"][start : start + frame["vertex_count"]]
+        if not vertices:
+            continue
+        for axis, (center, size) in enumerate((("x", "w"), ("y", "h"))):
+            origin = frame[center] - frame[size] / 2
+            edge = max(v[axis] for v in vertices) - origin
+            # Keep the original top-left and only extend the far edge. describe() rechecks
+            # the integer grid, UV translation, page bounds, overlaps and pixel budgets.
+            extra = max(0, round(edge) - frame[size])
+            frame[center] += extra / 2
+            frame[size] += extra
+    return describe(working, pages)
+
+
+def preview_records(build, pages, warnings):
+    try:
+        return describe(build, pages)
+    except Problem as exc:
+        if (
+            warnings is None
+            or exc.code != "unsupported_mesh"
+            or exc.context.get("reason") != "out_of_bounds"
+        ):
+            raise
+        records = expanded_records(build, pages)
+        warnings.append("canvas_expanded")
+        return records
+
+
 def frames(symbols):
     for symbol in symbols:
         for frame in symbol["frames"]:

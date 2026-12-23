@@ -6,7 +6,11 @@
 
 ## 美术资源 CLI
 
-[cli/](cli/README.md) 提供 ZIP、ANIM、BILD、KTEX 只读检查，以及纹理、图集、Build 换皮、JSON 帧动画与 SCML 转换。Python 3.11+ 可直接查看能力，转换依赖和 macOS arm64 本机构建见[使用说明](cli/README.md)。Wiki、源码索引和专服仍使用下方独立脚本，两个 Skill 均可独立安装。
+[cli/](cli/README.md) 支持 ZIP、ANIM、BILD、KTEX 检查，JSON 帧动画创作、SCML 转换和 Build 换皮。Python 3.11+ 可直接查看能力。转换依赖和 macOS arm64 本机构建见[使用说明](cli/README.md)。Wiki、源码索引和专服仍使用下方独立脚本，两个 Skill 均可独立安装。
+
+- [动画预览与比较](cli/README.md#动画预览与比较)支持单帧、PNG 序列、GIF、缩略图、装备组合、包围盒与图层标注，以及逐帧差异定位。
+- [二进制编辑与 Build 组合](cli/README.md#编辑-animbild-和组合-build)支持 ANIM、BILD 与完整记录 JSON 互转，以及 Build 拆分、合并和 Symbol 替换。
+- [图集预览和批量静图转换](cli/README.md#图集预览和批量静图转换)可对照候选 UV 框，按目录批量转换 PNG 和 TEX。
 
 ```sh
 python3 -B cli/bin/dst-toolbox --json capabilities

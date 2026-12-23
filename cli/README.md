@@ -68,6 +68,62 @@ run_dst_assets assets validate "$work/back.zip"
 | PNG 加 JSON | Pillow 与 ktech。参照[独立 Symbol](examples/animation/swap_crystal.json)和[单层动画](examples/animation/crystal.json)。`pivot_px` 从左上边界向右、向下计像素，可在图外。帧时长为 `duration_ticks / fps` 秒，`facing` 省略时匹配全部方向 |
 | SCML | 另需 defusedxml 和 klei-scml-stage，反编译还需 krane。读取 `data.project` 定位 SCML。`--strict` 仅交付 `data.status` 为 `verified` 的工程。核对采样帧和解码图像，仍须检查警告，无法保证恢复原始骨骼、曲线和事件 |
 
+## 动画预览与比较
+
+源码样例沿用上面的 `run_dst_assets`。归档用户将它替换为 `./dst-toolbox --json`。先查 `capabilities` 和 `assets inspect`，按 `data.anim.animations` 的 `bank`、`name`、`directions` 选轨。名称区分大小写，方向筛选轨道，不额外镜像。
+
+```sh
+run_dst_assets assets inspect "$work/rig.zip"
+preview_rig() {
+  run_dst_assets assets anim render "$work/rig.zip" --bank demo_bank --animation swing --facing right "$@"
+}
+preview_rig --frame 12 --out "$work/frame.png"
+preview_rig --out "$work/frames"
+preview_rig --out "$work/swing.gif"
+preview_rig --sheet --out "$work/sheet.png"
+run_dst_assets assets anim render "$work/rig.zip" --sheet --out "$work/actions.png"
+preview_rig --frame 0 --override "body=$work/swap.zip:swap_crystal" --out "$work/equipped.png"
+preview_rig --frame 12 --show-bounds --show-pivots --show-layers --out "$work/debug.png"
+run_dst_assets assets anim diff "$work/rig.zip" "$work/back.zip" --out "$work/delta"
+```
+
+- 帧号从 0 起。省略帧号时，无扩展名的新目录输出 `0000.png` 起的完整透明序列，GIF 循环播放，帧延时按累计时间取整至 10 ms，最多 100 fps。GIF 每帧最多 255 个可见色，Alpha 小于 128 变透明，其他像素全不透明。检查颜色请使用 PNG。序列和 GIF 最多 2048 帧，累计画布上限 64 Mi 像素。缩略图每轨最多等距抽取 16 帧，无选择条件时列出最多 64 条轨道的首个非空帧。
+- 可输入自含 ZIP，或使用 `anim.bin`、纯动作 ZIP 并追加多个 `--build FILE.zip`。来源按主输入、追加包、替换包顺序从 0 编号，见 `data.sources`。同一 Symbol 有多个来源时需用 `--override 目标名=来源.zip:源名` 指定。替换保留原矩阵，使用新图尺寸与枢轴，按原图片编号匹配新帧区间。整包所有引用都要能解析。旧网格可核实为一比一像素且需向右或下扩展时给出 `canvas_expanded`。
+- 同动作固定画布，`origin_px` 是动画原点相对左上角的位置，向右、向下为正。小 z 在前，同 z 文件先出现者在前。单帧调试可扩大画布。红框为原始范围，绿框为重算范围，十字为挂点，彩色框和编号对应 `layers`。报告中的包围盒用世界坐标中心和宽高表示，未模拟游戏着色器与客户端选择行为。
+- `diff` 需要两个自含动画 ZIP。成功完成比较即退出 0，`equal` 比较解压后的成员内容，不受 ZIP 压缩与顺序影响。检查 `changed_members`、`anim_preserved` 和 `tracks`。按 Bank ID、动作、方向掩码对齐轨道，再按播放帧比较，帧率改变不重采样。按世界原点对齐后比较 Alpha 与黑白背景上的 RGB，差异像素在掩码中标红。报告与掩码平铺在新目录。只有未引用的贴图或文件编码发生变化时，可能成员不同但没有变化帧。帧数上限 2048，轨道上限 256。
+
+## 编辑 ANIM、BILD 和组合 Build
+
+以下命令延用上面的样例。二进制记录和 Build 组合仅需 Python 标准库。旧标签与本地开发版可能同号，自动化先核对 `capabilities` 的 `data.actions`。
+
+```sh
+run_dst_assets assets binary export "$work/rig.zip" --kind anim --out "$work/motion.json"
+run_dst_assets assets binary import "$work/motion.json" --base "$work/rig.zip" --out "$work/patched.zip"
+run_dst_assets assets binary export "$work/rig.zip" --kind build --out "$work/geometry.json"
+run_dst_assets assets binary import "$work/geometry.json" --out "$work/build.bin"
+run_dst_assets assets binary export "$work/build.bin" --out "$work/records.json"
+run_dst_assets assets build split "$work/crystal.zip" --symbol body --out "$work/body.zip"
+run_dst_assets assets build merge "$work/body.zip" "$work/swap.zip" --name joined --out "$work/joined.zip"
+run_dst_assets assets build replace "$work/rig.zip" --override "body=$work/swap.zip:swap_crystal" --out "$work/replaced.zip"
+run_dst_assets assets anim diff "$work/rig.zip" "$work/replaced.zip" --out "$work/skin-diff"
+```
+
+- `binary export` 从独立文件识别 ANIM v4 或 BILD v6，读取 ZIP 要指定 `--kind anim|build`。编辑导出的记录 JSON，保留数字 ID、事件、方向位、矩阵、深度、顶点、UV 和数组次序。`names: null` 表示原文件省略名称表，空数组表示显式空表。计数自动生成。导出时回编核对原字节。这里的 JSON 与 `anim pack` 创作清单及 `build unpack` 工程清单分别使用。
+- `binary import` 生成独立二进制。加 `--base` 会替换基础 ZIP 中已有的对应成员，回读其他成员并校验可解析的引用。仅有 ANIM 时无法验证配套 Build。修改数字 ID 时同步维护名称表和引用。工具不会推算新包围盒或重写事件。
+- `build split` 可重复 `--symbol`，仅输出所选 Symbol 的 Build，不带动作。`merge` 要求 `--name`，冲突即停止。`replace` 可重复 `--override`，保留目标 Symbol 的 ID 与名称，替换完整帧记录。合并和替换仅保留首包的 `anim.bin`，缺帧会失败。替换后的 `bounds_not_recomputed` 提醒核对原动作包围盒。
+- 每次最多 8 个来源，输出最多 16 张纹理页。按引用复制整张 TEX 页并重排页号，不重复压缩。**共享页仍可能包含未选图片的像素**，拆分不能用于清除素材。需要独立裁图或重排像素时使用 `build unpack` 和 `build pack`。
+
+## 图集预览和批量静图转换
+
+```sh
+run_dst_assets assets atlas preview "$work/atlas/icons.xml" --out "$work/atlas.png"
+run_dst_assets assets batch examples/scml/art --to tex --compression rgba --out "$work/pages"
+run_dst_assets assets batch "$work/pages" --to png --out "$work/restored"
+```
+
+- 预览读取 XML 同目录的 TEX，绘制元素编号、名称和左上原点的半开像素框。图例中的非 ASCII 字符转义，长名截短，完整名称在 `data.elements`。UV 不确定时自动并列可用候选，返回 `uv_policy_unknown` 警告。可指定 `--uv-policy klei-half` 或 `edges`，预览不改变拆图策略。
+- 批量转换只读一层目录，按规范化输出名排序，忽略无关扩展名。仅 `--to tex` 接受 `--compression` 和 `--no-mipmaps`。上限为 256 个文件、128 MiB 总输入、64 Mi 总像素。目标重名在转换前拒绝。单项错误继续收集，超出总预算后剩余项标为 `skipped`。检查 `data.items` 和 `data.published`，只有整批成功才写出新目录。
+
 ## 单独复测
 
 ```sh

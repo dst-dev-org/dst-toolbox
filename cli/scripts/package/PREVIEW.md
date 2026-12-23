@@ -9,6 +9,16 @@ out="$(mktemp -d)"
 ./dst-toolbox --json assets anim pack examples/scml/rig.scml --out "$out/rig.zip" --compression rgba
 ./dst-toolbox --json assets anim unpack "$out/rig.zip" --out "$out/edit" --strict
 ./dst-toolbox --json assets validate "$out/rig.zip"
+./dst-toolbox --json assets anim render "$out/rig.zip" --bank demo_bank --animation swing --facing right --frame 12 --out "$out/frame.png"
+./dst-toolbox --json assets anim render "$out/rig.zip" --bank demo_bank --animation swing --facing right --out "$out/swing.gif"
+./dst-toolbox --json assets anim render "$out/rig.zip" --sheet --out "$out/actions.png"
+./dst-toolbox --json assets binary export "$out/rig.zip" --kind anim --out "$out/motion.json"
+./dst-toolbox --json assets binary import "$out/motion.json" --base "$out/rig.zip" --out "$out/back.zip"
+./dst-toolbox --json assets anim diff "$out/rig.zip" "$out/back.zip" --out "$out/comparison"
+./dst-toolbox --json assets build split "$out/rig.zip" --symbol body --out "$out/body.zip"
+./dst-toolbox --json assets atlas pack examples/scml/art --name icons --out "$out/atlas"
+./dst-toolbox --json assets atlas preview "$out/atlas/icons.xml" --out "$out/preview.png"
+./dst-toolbox --json assets batch examples/scml/art --to tex --out "$out/pages"
 ```
 
 成功检查 passed、warnings，严格拆包应返回 data.status 为 verified。遇到系统阻止运行，请记录系统版本和提示，保留隔离属性并停止测试。回退时改用原入口。

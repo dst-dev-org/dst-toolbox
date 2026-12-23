@@ -7,7 +7,7 @@ from ..validation import FrameIndex
 TOLERANCE = 1.0  # integer extent rounding and float32 matrix noise, in pixels
 
 
-def extent(elements, index):
+def edges(elements, index):
     points = []
     for item in elements:
         frame = index.resolve(item)
@@ -17,7 +17,12 @@ def extent(elements, index):
                 x, y = frame["x"] + sx * frame["w"], frame["y"] + sy * frame["h"]
                 points.append((a * x + c * y + tx, b * x + d * y + ty))
     xs, ys = zip(*points)
-    return ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(xs) - min(xs), max(ys) - min(ys))
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def extent(elements, index):
+    left, top, right, bottom = edges(elements, index)
+    return ((left + right) / 2, (top + bottom) / 2, right - left, bottom - top)
 
 
 def largest_shift(elements, before, after):

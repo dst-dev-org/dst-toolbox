@@ -126,6 +126,36 @@ def verify(output, run):
         assert data["status"] == "verified" and data["checked_frames"] == frames
         call("assets", "anim", "pack", name + "/" + data["project"], "--out", name + "-back.zip", *rgba)
         call("assets", "validate", name + "-back.zip")
+    call("doctor", "--for", "assets.anim.render")
+    preview = ("assets", "anim", "render", "demo.zip", "--bank", "demo_bank",
+               "--animation", "idle", "--facing", "down", "--frame", "1", "--out")
+    frame = call(*preview, "frame.png")
+    assert (frame["width"], frame["height"], frame["origin_px"]) == (52, 53, [19, 20])
+    call(*preview, "source-frame.png", source=True)
+    assert digest(work / "frame.png") == digest(work / "source-frame.png")
+    track = preview[:-3]
+    call(*track, "--out", "frames")
+    assert digest(work / "frames/0001.png") == digest(work / "frame.png")
+    assert call(*track, "--out", "clip.gif")["duration_ms"] == 50
+    call(*track, "--sheet", "--out", "sheet.png")
+    call(*track, "--frame", "0", "--override", "body=swap_crystal.zip:swap_crystal",
+         "--show-bounds", "--show-layers", "--show-pivots", "--out", "debug.png")
+    delta = call("assets", "anim", "diff", "plain.zip", "skin.zip", "--out", "delta")
+    assert delta["anim_preserved"] and delta["changed_pixels"] > 0
+    for kind in ("anim", "build"):
+        call("assets", "binary", "export", "rig.zip", "--kind", kind, "--out", kind + ".json")
+        call("assets", "binary", "import", kind + ".json", "--base", "rig.zip", "--out", kind + ".zip")
+        assert members(work / (kind + ".zip")) == members(work / "rig.zip")
+    call("assets", "build", "split", "crystal.zip", "--symbol", "body", "--out", "body.zip")
+    call("assets", "build", "merge", "body.zip", "swap_crystal.zip", "--name", "joined",
+         "--out", "joined.zip")
+    call("assets", "build", "replace", "demo.zip", "--override", "body=swap_crystal.zip:swap_crystal",
+         "--out", "equipped.zip")
+    assert members(work / "equipped.zip")["anim.bin"] == members(work / "demo.zip")["anim.bin"]
+    call("assets", "atlas", "preview", "atlas/icons.xml", "--out", "icons.png")
+    call("assets", "batch", art, "--to", "tex", "--out", "textures", *rgba)
+    call("assets", "batch", "textures", "--to", "png", "--out", "pictures")
+    assert digest(work / "pictures/body.png") == digest(work / "icon.png")
     (work / "invalid.tex").write_bytes(b"KTEX")
     call("assets", "validate", "invalid.tex", status=1)
     for name in TOOLS:

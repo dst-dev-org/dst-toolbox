@@ -97,3 +97,12 @@ def members(raw):
     except (zipfile.BadZipFile, EOFError, UnicodeError, zlib.error, struct.error, ValueError,
             UserWarning, OverflowError):
         raise Problem("invalid_zip", "ZIP 目录、压缩数据或 CRC 错误") from None
+
+
+def write_zip(path, payloads):
+    with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_DEFLATED, allowZip64=False) as output:
+        for name, raw in sorted(payloads.items()):
+            entry = zipfile.ZipInfo(name)  # fixed timestamp
+            entry.external_attr = 0o100644 << 16
+            # Solid RGBA pages can exceed the input expansion limit at level 6.
+            output.writestr(entry, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)

@@ -2,7 +2,6 @@
 
 import struct
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from ...errors import Problem, limit
 from .. import texture
@@ -99,12 +98,3 @@ def binary_build(build, filenames, entries):
         write("I", key)
         string(name)
     return stream.getvalue()
-
-
-def write_zip(path, payloads):
-    with ZipFile(path, "x", compression=ZIP_DEFLATED, allowZip64=False) as output:
-        for name, raw in sorted(payloads.items()):
-            entry = ZipInfo(name)  # fixed timestamp
-            entry.external_attr = 0o100644 << 16
-            # Solid RGBA pages can exceed the input expansion limit at level 6.
-            output.writestr(entry, raw, compress_type=ZIP_DEFLATED, compresslevel=1)

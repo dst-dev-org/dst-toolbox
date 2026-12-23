@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from ...errors import Problem, limit
-from .. import texture
+from .. import archive, texture
 from ..files import publish, read_bytes, staging
 from ..inspection import read_zip
 from ..validation import validate
@@ -14,12 +14,20 @@ def open_package(raw):
     payloads = {}
     warnings = []
     data = read_zip(raw, True, warnings, payloads=payloads)
+    if data["kind"] == "anim":
+        raise Problem("missing_build", "需要同一 ZIP 内的 build.bin 和配套纹理", status=2)
     validate(data, warnings)
+    pages = page_info(data, payloads)
+    symbols = project.describe(data["build"], pages)
+    return data, payloads, pages, symbols, warnings
+
+
+def page_info(data, payloads):
     build = data["build"]
     extras = set(payloads) - {"anim.bin", "build.bin", *build["pages"]}
     if extras:
         raise Problem(
-            "unsupported_members", "ZIP 有额外成员，停止以免重建时丢失", status=2, count=len(extras)
+            "unsupported_members", "仅支持包含 Build、配套纹理及可选 ANIM 的 ZIP", status=2, count=len(extras)
         )
     pages = []
     pixels = 0
@@ -40,8 +48,7 @@ def open_package(raw):
                 "sha256": project.digest(payloads[name]),
             }
         )
-    symbols = project.describe(build, pages)
-    return data, payloads, pages, symbols, warnings
+    return pages
 
 
 def summary(data, payloads, pages):
@@ -58,18 +65,23 @@ def summary(data, payloads, pages):
     }
 
 
+def decode_pages(data, payloads, stage, binary, timeout):
+    images = []
+    for i, name in enumerate(data["build"]["pages"]):
+        work = stage / f"decode{i}"
+        work.mkdir()
+        images.append(
+            texture.decode(payloads[name], data["textures"][name], work, binary, timeout)
+        )
+    return images
+
+
 def unpack(options, binary):
     target = Path(options.out)
     with staging(target) as stage:
         raw = read_bytes(Path(options.file))
         data, payloads, pages, symbols, warnings = open_package(raw)
-        images = []
-        for i, name in enumerate(data["build"]["pages"]):
-            work = stage / f"decode{i}"
-            work.mkdir()
-            images.append(
-                texture.decode(payloads[name], data["textures"][name], work, binary, options.timeout)
-            )
+        images = decode_pages(data, payloads, stage, binary, options.timeout)
         folder = stage / "edit"
         folder.mkdir()
         project.save(folder, raw, payloads, data["build"], pages, symbols, images)
@@ -128,7 +140,7 @@ def write_checked(stage, binary, options, build, entries, anim_raw):
     if anim_raw is not None:
         payloads["anim.bin"] = anim_raw
     output = stage / "result.zip"
-    writer.write_zip(output, payloads)
+    archive.write_zip(output, payloads)
     result, warnings, data = verify(build, entries, anim_raw, read_bytes(output))
     result["mip_policy"] = "none" if options.no_mipmaps else "per_element_lanczos"
     return output, result, warnings, data
