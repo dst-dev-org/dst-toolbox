@@ -1,8 +1,17 @@
 # DST Toolbox
 
-独立的 DST Lua 5.1 提取、索引、校验和 LuaCATS／fork 维护工具。普通模组开发、Markdown 查询与案例／陷阱增修不要求本仓。原 scripts 布局保留，所有知识输入从显式参数或用户 `~/.dst-wiki/config.json` 定位，四仓无需相邻。
+提供美术资源处理、DST Lua 5.1 提取、索引、校验和 LuaCATS／fork 维护工具。普通模组开发、Markdown 查询与案例／陷阱增修不要求本仓。原 scripts 布局保留，所有知识输入从显式参数或用户 `~/.dst-wiki/config.json` 定位，四仓无需相邻。
 
-专服测试专项已开放，其他一般功能演进仍冻结；按明确任务补充必要检查与只读迁移预览。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
+当前开放专服测试与美术 CLI 专项。其他一般功能演进仍冻结。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
+
+## 美术资源 CLI
+
+[cli/](cli/README.md) 提供 ZIP、ANIM、BILD、KTEX 只读检查，以及纹理、图集、Build 换皮、JSON 帧动画与 SCML 转换。Python 3.11+ 可直接查看能力，转换依赖和 macOS arm64 本机构建见[使用说明](cli/README.md)。Wiki、源码索引和专服仍使用下方独立脚本，两个 Skill 均可独立安装。
+
+```sh
+python3 -B cli/bin/dst-toolbox --json capabilities
+python3 -B cli/bin/dst-toolbox --json doctor --for assets.validate
+```
 
 ## 目录与依赖
 

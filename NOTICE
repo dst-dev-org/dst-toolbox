@@ -1,6 +1,6 @@
 # 授权与第三方声明
 
-本仓原创代码（`scripts/fullmoon-dst/`、`scripts/tools/`、`scripts/schemas/`、`scripts/tests/`、文档与规则）
+本仓原创代码（`cli/`、`scripts/fullmoon-dst/`、`scripts/tools/`、`scripts/schemas/`、`scripts/tests/`、文档与规则）
 采用 **GNU Affero General Public License v3.0 或更新版本**（`AGPL-3.0-or-later`），全文见 [LICENSE](LICENSE)。
 
 Copyright (c) 2026 DST Wiki contributors
@@ -13,6 +13,13 @@ Copyright (c) 2026 DST Wiki contributors
 | [`lsp-dst`](https://github.com/b1inkie/lsp-dst)（上游） | MIT No Attribution (MIT-0) | 只跟踪 fork 的 commit pin（`scripts/vendor/lsp-dst.json`），不包含完整克隆；LuaCATS 声明与正式 reviews 在该 fork 维护 |
 | PyYAML 6.0.3／jsonschema 4.25.1 | MIT | Python 依赖，未修改 |
 | serde_json／sha2 | MIT OR Apache-2.0 | Rust 依赖，未修改 |
+
+## 美术 CLI 和本地预览构建
+
+- [Klei ds_mod_tools](https://github.com/kleientertainment/ds_mod_tools/tree/3fe0cad89848c9d0fca8a4139a0491d188497636) 的自有代码按 [MIT](cli/licenses/Klei.txt) 使用。SCML 采样器和补丁修改了驱动、可见性和包围盒处理。Python 端移植了图像区域划分、Build 和动画序列化等逻辑。采样器按[锁文件](cli/native/scml/upstream.lock.json)获取所需文件，第三方部分保留各自声明。
+- [ktools](https://github.com/dstmodders/ktools/tree/8025732bab62eb7f63d3693608a0bd21c1c6216f) 的 [GPL-2.0-or-later 声明](cli/licenses/ktools-NOTICE.txt)及[许可文本](cli/licenses/ktools-LICENSE.txt)随仓保留。对该项目的两份[补丁](cli/scripts/ktech/)按同一许可提供，调整奇数尺寸 mip 与低 Alpha 处理。CLI 通过子进程调用 ktech 和 krane。
+- [原生构建](cli/scripts/ktech/build-macos.sh)使用 ImageMagick 7.1.2-18、libpng 1.6.56、系统 zlib，以及 ktools 自带的 Squish、TCLAP、Boost 和 pugixml。Python 转换使用 Pillow 与 defusedxml，预览打包使用 PyInstaller。版本与摘要见[依赖锁](cli/scripts/package/requirements-macos.txt)。
+- Git 只纳管源码、补丁、声明与自制样例。预览包仅供本地验证。[打包脚本](cli/scripts/package/bundle.py)收集可用声明。外发前另核 SCMLpp 等独立来源、Python 与 Pillow 所带组件、静态链接依赖和对应源码交付。
 
 ## 不受本仓授权覆盖的内容
 

@@ -1,0 +1,59 @@
+<?xml version='1.0' encoding='utf-8'?>
+<spriter_data scml_version="1.0">
+  <folder id="0" name="body">
+    <file id="0" name="art/body.png" width="32" height="48" pivot_x="0.25" pivot_y="0.75" />
+  </folder>
+  <folder id="1" name="spark">
+    <file id="0" name="art/spark.png" width="20" height="12" pivot_x="0.75" pivot_y="0.25" />
+  </folder>
+  <entity id="0" name="demo_bank">
+    <animation id="0" name="swing_side" length="600" looping="true">
+      <mainline>
+        <key id="0" time="0">
+          <object_ref id="0" timeline="0" key="0" z_index="0" parent="0" />
+          <object_ref id="1" timeline="1" key="0" z_index="1" parent="1" />
+          <bone_ref id="0" timeline="2" key="0" />
+          <bone_ref id="1" timeline="3" key="0" parent="0" />
+        </key>
+        <key id="1" time="300">
+          <object_ref id="0" timeline="0" key="1" z_index="0" parent="0" />
+          <object_ref id="1" timeline="1" key="1" z_index="1" parent="1" />
+          <bone_ref id="0" timeline="2" key="1" />
+          <bone_ref id="1" timeline="3" key="1" parent="0" />
+        </key>
+      </mainline>
+      <timeline id="0" name="base">
+        <key id="0" time="0">
+          <object folder="0" file="0" x="2" y="3" />
+        </key>
+        <key id="1" time="300">
+          <object folder="0" file="0" x="9" y="8" />
+        </key>
+      </timeline>
+      <timeline id="1" name="glow">
+        <key id="0" time="0">
+          <object folder="1" file="0" x="-4" y="6" />
+        </key>
+        <key id="1" time="300">
+          <object folder="1" file="0" x="-4" y="6" />
+        </key>
+      </timeline>
+      <timeline id="2" name="root" object_type="bone">
+        <key id="0" time="0">
+          <bone x="10" y="2" angle="0" />
+        </key>
+        <key id="1" time="300">
+          <bone x="10" y="2" angle="90" />
+        </key>
+      </timeline>
+      <timeline id="3" name="tip" object_type="bone">
+        <key id="0" time="0">
+          <bone x="4" y="0" angle="0" />
+        </key>
+        <key id="1" time="300">
+          <bone x="4" y="0" angle="30" />
+        </key>
+      </timeline>
+    </animation>
+  </entity>
+</spriter_data>

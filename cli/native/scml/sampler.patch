@@ -1,0 +1,76 @@
+--- a/sampler.inc
++++ b/sampler.inc
+@@ -12,7 +12,7 @@
+ #include <sys/stat.h>
+ #include "SCMLpp.h"
+ #include <math.h>
+-#include <modtoollib/modtool.h>
++#include <stdexcept>
+ 
+ using namespace std;
+ using namespace Compat;
+@@ -309,7 +309,8 @@
+ 	{
+ 		end_doc();
+ 
+-		_file = fopen( path, "w" );
++		_file = fopen( path, "wx" );
++        if (!_file) throw std::runtime_error("stage_open_failed");
+ 
+ 		return *this;
+ 	}
+@@ -984,7 +985,7 @@
+ 	)
+ {
+ 	if(symbol_metadata.size() <= frame) {
+-		log_and_fprint(stderr, "WARNING: frame %0d of animation symbol %s is being used by the animation but not defined by the build.\n");
++		throw std::runtime_error("undefined_build_frame");
+ 		return false;
+ 	}
+ 
+@@ -1733,7 +1734,7 @@
+ 							}
+ 							if(!found_bone)
+ 							{
+-								error("ERROR: Bone '%s' doesn't exist on first key frame.", timeline.name.c_str());
++								throw std::runtime_error("missing_bone_first_key");
+ 							}
+ 							
+ 							++timeline_key_index;
+@@ -1965,7 +1966,7 @@
+ void build_scml(
+     IN s_data& scml,
+ 	OUT char**& image_paths,
+-	OUT int& image_path_count
++	OUT int& image_path_count, const char* stage_dir
+     )
+ {
+     // import build
+@@ -2288,7 +2289,8 @@
+ 			timeline_frame_alphas,
+ 			element_index
+             );
+-		frame_element_count_index += anim_frame_counts[i];
++		fprintf(stderr, "sampled %s %d\n", anim_names[i], anim_frame_counts[i]);
++        frame_element_count_index += anim_frame_counts[i];
+     }
+ 
+ 	// convert_bone_keys_to_frames
+@@ -2496,7 +2498,7 @@
+     // export builds
+     export_build(
+ 		OUT build_metadata,
+-        IN (Path(get_asset_temp_dir())/"build.xml").c_str(),
++        IN (Path(stage_dir)/"build.xml").c_str(),
+         IN build_name,
+         IN symbol_count, 
+         IN symbol_names, 
+@@ -2514,7 +2516,7 @@
+     if(anim_count > 0)
+     {
+         xml_writer animation_writer;
+-        animation_writer.begin_doc( (Path(get_asset_temp_dir())/"animation.xml").c_str() );
++        animation_writer.begin_doc( (Path(stage_dir)/"animation.xml").c_str() );
+         animation_writer.push("Anims");
+ 
+         for(int i = 0; i < anim_count; ++i)

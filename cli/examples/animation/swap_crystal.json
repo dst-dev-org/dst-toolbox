@@ -1,0 +1,11 @@
+{
+  "build": "swap_crystal",
+  "symbols": [
+    {
+      "name": "swap_crystal",
+      "frames": [
+        {"image": "held.png", "pivot_px": [16, 60]}
+      ]
+    }
+  ]
+}

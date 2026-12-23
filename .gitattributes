@@ -7,3 +7,6 @@
 # Preserve extraction-fixture byte positions and deliberate CRLF across checkouts.
 scripts/tests/fixtures/extraction/*.lua -text -eol
 scripts/tests/fixtures/extraction/utf8-crlf.lua whitespace=cr-at-eol
+
+# Preserve unified diff context, including spaces before upstream tabs.
+cli/**/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

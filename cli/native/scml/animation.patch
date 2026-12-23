@@ -1,0 +1,83 @@
+--- a/upstream/src/app/scml/main.cpp
++++ b/upstream/src/app/scml/main.cpp
+@@ -656,19 +656,10 @@
+ {
+ 	start_key = 0;
+ 
+-	bool should_export = true;
+-
+-	if(key_count <= 0 || (!forceexport.count( make_pair(timeline_id, 0) ) && times[0] > frame_num)) {
+-		should_export = false;
+-	}
+-	else if(!forceexport.count( make_pair(timeline_id, key_count - 1) ) && times[key_count - 1] + 1000/FRAME_RATE < frame_num) {
+-		should_export = looping;
+-	}
+-
+-	if(!should_export) {
+-		frame_alpha = 0;
+-		return;
+-	}
++    // The wrapper evaluates mainline visibility per sample. Always initialize
++    // the transform, including inactive tracks and non-looping held keys.
++    if (key_count <= 0) throw std::runtime_error("empty_timeline");
++    if (frame_num < times[0]) frame_num = times[0];
+ 
+     int end_key = 0;
+     for(int i = 0; i < key_count; ++i)
+@@ -790,21 +781,6 @@
+ 			const int key_index = key_start_index + key_offset;
+ 
+ 			string timeline_layer_name = timeline_names[key_index];
+-			std::size_t found = timeline_layer_name.find_first_of("0");
+-			if (found > 0)
+-			{
+-				timeline_layer_name = timeline_layer_name.substr(0, found-1);
+-			}
+-			
+-				found = timeline_layer_name.find_first_of("1");
+-				if (found > 0)
+-				{
+-					timeline_layer_name = timeline_layer_name.substr(0, found - 1);
+-				}
+-			
+-
+-			//char timeline_layer_name[1024];
+-			//sprintf(timeline_layer_name, "timeline_%i", i);
+ 			strcpy(timeline_frame_names[element_index], timeline_key_names[key_index]);
+ 			strcpy(timeline_frame_layer_names[element_index], timeline_layer_name.c_str());
+ 			timeline_frame_z_indices[element_index] = timeline_key_z_indices[key_index];
+@@ -1050,7 +1026,7 @@
+     IN matrix3*     element_matrices
+     )
+ {
+-	rectangle bounding_rectangle;
++	rectangle bounding_rectangle{};
+ 	bool uninitialized_rect = true;
+ 
+ 	for(int i = 0; i < element_count; ++i)
+@@ -1277,7 +1253,7 @@
+ 
+ bool is_valid_animation(s_animation& anim)
+ {
+-    return anim.length > 1000 / FRAME_RATE && anim.timelines.size() > 0;
++    return anim.length >= 1000 / FRAME_RATE && anim.timelines.size() > 0;
+ }
+ 
+ bool is_valid_timeline(
+@@ -2141,6 +2118,7 @@
+     apply_mainline_keys(
+         IN  timeline_key_count,
+-        IN  timeline_mainline_first_key_map,
++        // A file change may also change the default pivot and offset.
++        IN  timeline_mainline_key_map,
+         IN  mainline_key_positions,
+         IN  mainline_key_pivots,
+         IN  mainline_key_angles,
+@@ -2357,6 +2335,7 @@
+ 				bone_frame.scale_y = lerp(a.scale_y, b.scale_y, blend);
+ 				bone_frame.id = a.id;
+ 				bone_frame.parent_id = a.parent_id;
++                bone_frame.is_flattened = false;
+ 				bone_frame.spin = a.spin;
+ 				bone_frame.time = frame_num;
+ 				bone_frame.angle = lerp_angle(a.angle, b.angle, blend, a.spin);

@@ -1,0 +1,14 @@
+--- a/src/ktech/image_processing.hpp
++++ b/src/ktech/image_processing.hpp
+@@ -121,7 +121,9 @@
+ 
+     while (width > 0 || height > 0) {
+         img.filterType(options::filter);
+-        img.resize(Magick::Geometry(std::max(width, size_t(1)),
+-                                    std::max(height, size_t(1))));
++        Magick::Geometry mip(std::max(width, size_t(1)),
++                             std::max(height, size_t(1)));
++        mip.aspect(true); // Force both KTEX dimensions, including odd sizes.
++        img.resize(mip);
+         // img.despeckle();
+         imgs.push_back(img);

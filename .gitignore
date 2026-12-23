@@ -12,3 +12,9 @@ dst-wiki.local.json
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local CLI builds and editable Python installs
+/cli/build/
+/cli/dist/
+/cli/src/*.egg-info/
+/cli/native/scml/upstream/

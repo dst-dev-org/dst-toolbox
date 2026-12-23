@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dst-toolbox"
+dynamic = ["version"]
+description = "DST asset inspection and conversion CLI"
+requires-python = ">=3.11"
+dependencies = []
+license-files = ["licenses/*"]
+
+[project.optional-dependencies]
+assets = ["Pillow>=10", "defusedxml>=0.7.1"]
+
+[project.scripts]
+dst-toolbox = "dst_toolbox.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "dst_toolbox.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,11 @@
+--- a/sampler.inc
++++ b/sampler.inc
+@@ -98,7 +98,7 @@
+ 		set_values(pos.x, pos.y, dim.x, dim.y);
+ 	}
+ 	explicit bounding_box(const rectangle& r) {
+-		set_values(r.x1, r.y1, int(ceilf(r.x2 - r.x1)), int(ceilf(r.y2 - r.y1)));
++		set_values(r.x1, r.y1, int(ceilf(r.x2)), int(ceilf(r.y2)));
+ 	}
+ 
+ 	void split(float2& pos, int2& dim) const {

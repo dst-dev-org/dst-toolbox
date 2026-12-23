@@ -1,0 +1,11 @@
+--- a/src/common/image_operations.hpp
++++ b/src/common/image_operations.hpp
+@@ -327,7 +327,7 @@
+         using namespace Magick;
+ 
+         double a = double(p[3]) / QuantumRange;
+-        if (a <= 0.1)
++        if (a <= 0)
+             a = 0;
+         else if (a >= 1)
+             a = 1;
