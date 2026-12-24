@@ -1,21 +1,13 @@
 {
   "mac": {
-    "archive": "49e73e5a18fea2bc796426203f30acc99f4a878f63b838dc6dc1ab53980fe441",
+    "archive": "314285072ca2456f5b6d5cfd2c575d0f834a383cb3efadaea94c3e4cb2564101",
     "checks": 8,
-    "exchange": "22b42d81b3199610a94882d2521b5f6536985f2f15928fa96a7c29ced779b2a6",
+    "exchange": "04871671ae9125ae33148f6f5cd27a315f529cd77e250660b998d701eb36732d",
     "provenance": "built",
     "verified": 84
   },
-  "phase": "waiting_mac",
-  "revision": "cfa9d72847513ff7f4934b9df6d1f8a7b025bdf4",
+  "phase": "waiting_windows",
+  "revision": "317b86ba9d7d9a5b705118caf180863cd86b7a97",
   "schema": 1,
-  "tree": "446a8c8dbe2eb4b177754148189a66c9f6f03b80",
-  "windows": {
-    "archive": "f4d48cd2a3cbdd3bd10ab49756ea3ee333e2ce215b2da00bf42cd90aff7adbfd",
-    "checks": 15,
-    "exchange": "4fd0cec1988f082f5315ffa54a156f4eb303776caafd568da2073625d818ceef",
-    "provenance": "legacy",
-    "qa": 31,
-    "verified": 83
-  }
+  "tree": "d5ef44e7f883454faf5cc2961a45dd1210e8ad68"
 }
