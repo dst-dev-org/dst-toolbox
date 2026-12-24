@@ -15,6 +15,7 @@ from ..symbols.pivot import centers, valid_pivot
 
 FACINGS = {name: 1 << i for i, name in enumerate(DIRECTIONS)}
 FACINGS.update({"side": 5, "upside": 48, "downside": 192, "45s": 240, "90s": 15})
+SUFFIXES = {mask: "_" + label for label, mask in FACINGS.items()}
 MAX_TICKS = 25000  # M1 permits 50,000 frame + element + event records in detailed mode.
 
 
@@ -174,4 +175,8 @@ def load(path):
     fields(doc, {"build", "symbols"}, {"bank", "animations"})
     build, entries, warnings = read_symbols(doc, path.parent)
     bank, actions = read_actions(doc, build)
+    # ANIM can distinguish actions which collapse to the same Spriter clip.
+    labels = {(a.name + SUFFIXES.get(a.facing, "")).lower() for a in actions}
+    if len(labels) != len(actions):
+        warnings.append("duplicate_animation")
     return build, entries, bank, actions, warnings

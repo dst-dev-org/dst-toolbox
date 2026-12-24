@@ -1,5 +1,6 @@
 """Cross-check explicit resource references. Lua is parsed by Full Moon, never executed."""
 
+from bisect import bisect_left
 from collections import defaultdict
 import json
 from pathlib import Path
@@ -12,13 +13,15 @@ from .catalog import Budget, files, inventory, key
 from .files import read_bytes
 from .paths import member_key
 from .reader import strhash
-from .references import Source, extra_sources
+from .references import Source, bank_name, extra_sources
 
 # Deliberately exclude concatenations, escaped strings and computed names.
 LITERAL = re.compile(r"""'([^'\\]*)'|"([^"\\]*)"|\[\[([^\]]*)\]\]""")
+LOCAL = re.compile(rb"local\b")
 PATH_WRAPPER = re.compile(r"((?:(?:GLOBAL|_G|env)\.)?resolvefilepath)\s*\((.*)\)", re.S)
 SET_BANK = {"SetBank", "SetBankAndPlayAnimation"}
-METHODS = SET_BANK | {"SetBuild", "PlayAnimation", "PushAnimation", "OverrideSymbol"}
+SET_BUILD = {"SetBuild", "AddOverrideBuild"}
+METHODS = SET_BANK | SET_BUILD | {"PlayAnimation", "PushAnimation", "OverrideSymbol"}
 
 
 def literal(expression):
@@ -38,18 +41,43 @@ def parse_lua(binary, source, work):
         doc = json.loads(read_bytes(output, 32 * 1024 * 1024))
         if status not in (0, 1) or doc["coverage"]["status"] not in ("complete", "partial", "failed"):
             raise ValueError
-        lines = {anchor["id"]: anchor["start"]["line"] for anchor in doc["anchors"]}
-        calls = [(lines[r["anchor_id"]], r) for r in doc["records"] if r["kind"] in ("call", "assignment")]
-        diagnostics = [{"code": d["code"], "line": lines.get(d.get("anchor_id"))}
-                       for d in doc["coverage"].get("diagnostics", [])[:20]]
+        anchors = {a["id"]: a for a in doc["anchors"]}
+        calls = lua_references(source, doc["records"], anchors)
+        diagnostics = []
+        for item in doc["coverage"].get("diagnostics", []):
+            if item.get("severity") != "info":
+                anchor = anchors.get(item.get("anchor_id"))
+                diagnostics.append({"code": item["code"], "line": anchor["start"]["line"] if anchor else None})
+                if len(diagnostics) == 20:
+                    break
         return doc["coverage"]["status"], calls, diagnostics
     except (ValueError, TypeError, KeyError, RecursionError):
         raise Problem("parser_failed", "Full Moon 未返回有效解析结果", status=2) from None
 
 
-def path_literal(expression, shadowed):
+def lua_references(source, records, anchors):
+    # A local wrapper only shadows its actual call sites, even in the same function.
+    shadowed = sorted(anchors[r["anchor_id"]]["start"]["byte"] for r in records
+                      if r["kind"] == "call" and r["data"]["callee"].endswith("resolvefilepath")
+                      and r["data"]["resolution"]["state"] != "unresolved")
+    calls = []
+    for record in records:
+        if record["kind"] not in ("call", "assignment"):
+            continue
+        anchor = anchors[record["anchor_id"]]
+        start = anchor["start"]["byte"]
+        if (record["kind"] == "assignment" and record["data"]["target"] in ("icon", "icon_atlas")
+                and LOCAL.match(source, start)):
+            continue
+        index = bisect_left(shadowed, start)
+        record["shadowed"] = index < len(shadowed) and shadowed[index] < anchor["end"]["byte"]
+        calls.append((anchor["start"]["line"], record))
+    return calls
+
+
+def path_literal(expression, record):
     match = PATH_WRAPPER.fullmatch(expression.strip())
-    if match and match[1] not in shadowed:
+    if match and not record["shadowed"]:
         expression = match[2]
     return literal(expression)
 
@@ -67,9 +95,11 @@ class References:
         for item in items:
             if "elements" in item:
                 page = Path(item["path"]).with_name(item["texture"]).as_posix()
-                self.used.add(page)
-                if key(page) in paths and paths[key(page)] != page:
-                    self.issue(item["path"], "case_mismatch", error=True, target=page)
+                actual = paths.get(key(page))
+                if actual:
+                    self.used.add(actual)
+                    if actual != page:
+                        self.issue(item["path"], "case_mismatch", error=True, target=page, actual=actual)
         for name, packages in self.local.builds.items():
             if len(packages) > 1:
                 self.issue(packages[0]["path"], "duplicate_build", target=name, count=len(packages))
@@ -106,24 +136,24 @@ class References:
             entries = source.atlases.get(actual)
             if entries is None:
                 # A path alone (e.g. in a manifest) cannot establish its contents.
+                wrong_format = actual in self.non_atlas or not normalized.endswith(".xml")
                 self.issue(**where, code="unverified_atlas", target=name, source=source.origin,
-                           error=source is self.local and actual in self.non_atlas)
+                           error=source is self.local and wrong_format)
             elif element and element not in entries:
                 self.issue(**(location or where), code="missing_element", target=element,
                            error=True, source=source.origin)
 
     def build(self, name, where, symbol=None):
-        for source in self.sources:
-            packages = source.builds.get(name)
-            if packages:
-                break
-        else:
+        matches = [source for source in self.sources if name in source.builds]
+        if not matches:
             self.unknown(where, "missing_build", name)
             return
+        source = matches[0]
+        packages = source.builds[name]
         source.hits += 1
         if source is self.local:
             self.used.update(p["path"] for p in packages)
-        if len(packages) > 1:
+        if len(packages) > 1 or (source is not self.local and len(matches) > 1):
             self.issue(**where, code="ambiguous_reference", target=name, source=source.origin)
         elif symbol:
             hashed = strhash(symbol) if symbol.isascii() else None
@@ -133,19 +163,21 @@ class References:
 
     def bank(self, name, where):
         # A mod can add actions to an existing bank without redefining it.
+        keys = (bank_name(name), strhash(name)) if name.isascii() else (name,)
         matches = []
         for source in self.sources:
-            bank = name if name in source.banks or not name.isascii() else strhash(name)
-            if bank in source.banks:
+            found = [bank for bank in keys if bank in source.banks]
+            if found:
                 source.hits += 1
-                matches.append(source.banks[bank])
-                if source is self.local:
-                    self.used.update(source.bank_paths[bank])
+                for bank in found:
+                    matches.append(source.banks[bank])
+                    if source is self.local:
+                        self.used.update(source.bank_paths[bank])
         if not matches:
             self.unknown(where, "missing_bank", name)
         return matches
 
-    def inventory_items(self, filename, calls, shadowed):
+    def inventory_items(self, filename, calls):
         # Pair only unambiguous assignments on the same component in the same function.
         groups = defaultdict(lambda: defaultdict(list))
         for line, record in calls:
@@ -159,7 +191,7 @@ class References:
             elif not owner.endswith(".components.inventoryitem") or field not in {"atlasname", "imagename"}:
                 continue
             expression = data["expression"]
-            value = path_literal(expression, shadowed) if field == "atlasname" else literal(expression)
+            value = path_literal(expression, record) if field == "atlasname" else literal(expression)
             groups[record["subject_symbol_id"], owner][field].append((line, None if record["guards"] else value))
         for fields in groups.values():
             images = fields.get("imagename", [])
@@ -179,10 +211,7 @@ class References:
                               element=element, location=location)
 
     def scan(self, filename, calls):
-        # A locally defined wrapper has unknown semantics. Do not evaluate it.
-        shadowed = {r["data"]["callee"] for _, r in calls if r["kind"] == "call"
-                    and r["data"]["resolution"]["state"] == "resolved"}
-        self.inventory_items(filename, calls, shadowed)
+        self.inventory_items(filename, calls)
         banks = {}
         for line, record in calls:
             if record["kind"] != "call":
@@ -205,15 +234,18 @@ class References:
                 continue
             self.calls += 1
             where = {"path": filename, "line": line, "call": name}
-            values = [literal(v) for v in args[:3]] + [None] * 3
-            first, second, third = values[:3]
-            if name == "Asset" and len(args) > 1:
-                second = path_literal(args[1], shadowed)
-            elif name in {"RegisterInventoryItemAtlas", "AddMinimapAtlas"} and args:
-                first = path_literal(args[0], shadowed)
             scope = record["subject_symbol_id"], receiver
             if name in SET_BANK:
                 banks.pop(scope, None)
+            if call["resolution"]["state"] == "ambiguous":
+                self.issue(**where, code="dynamic_reference")
+                continue
+            values = [literal(v) for v in args[:3]] + [None] * 3
+            first, second, third = values[:3]
+            if name == "Asset" and len(args) > 1:
+                second = path_literal(args[1], record)
+            elif name in {"RegisterInventoryItemAtlas", "AddMinimapAtlas"} and args:
+                first = path_literal(args[0], record)
             if name == "Asset" and first and first not in {"ANIM", "ATLAS", "IMAGE", "ATLAS_BUILD"}:
                 continue
             if not first or (name == "Asset" and not second):
@@ -227,7 +259,7 @@ class References:
                     self.issue(**where, code="dynamic_reference")
             elif not receiver:
                 self.issue(**where, code="unknown_receiver")
-            elif name == "SetBuild":
+            elif name in SET_BUILD:
                 self.build(first, where)
             elif name == "OverrideSymbol":
                 if second:

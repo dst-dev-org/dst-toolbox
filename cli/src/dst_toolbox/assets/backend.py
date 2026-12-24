@@ -141,18 +141,18 @@ def resolve(root, name="ktech"):
 
 def _environment(stage):
     # Avoid inheriting host ImageMagick policies, delegates or temp directories.
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MAGICK_")}
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("MAGICK_", "DYLD_", "LD_"))}
     env["MAGICK_TEMPORARY_PATH"] = str(Path(stage).absolute())
     return env
 
 
-def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL):
+def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=None):
     options = {
         "cwd": stage,
-        "env": _environment(stage),
+        "env": _environment(stage) if env is None else env,
         "stdin": subprocess.DEVNULL,
         "stdout": stdout,
-        "stderr": subprocess.DEVNULL,
+        "stderr": stderr,
         "start_new_session": os.name == "posix",
     }
     if os.name == "nt":
@@ -184,6 +184,13 @@ def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL):
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                except PermissionError:
+                    # macOS can report EPERM for a just-exited process group.
+                    if process.poll() is None:
+                        try:
+                            process.kill()
+                        except (PermissionError, ProcessLookupError):
+                            pass
             if isinstance(exc, subprocess.TimeoutExpired):
                 raise Problem("backend_timeout", "原生后端执行超时", status=2, backend=binary.stem) from None
             raise

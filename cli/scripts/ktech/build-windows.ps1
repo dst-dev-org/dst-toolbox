@@ -20,7 +20,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 is required.' }
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') { throw 'The build requires x64 Windows.' }
-if (-not [IO.Path]::IsPathRooted($Run)) { throw 'Supply an absolute build directory.' }
+if (-not [IO.Path]::IsPathFullyQualified($Run)) { throw 'Supply an absolute build directory.' }
 $Run = [IO.Path]::GetFullPath($Run)
 if ($Run -match '[\s,]') { throw 'Use a build path without whitespace or commas.' }
 if (-not (Test-Path -LiteralPath $Run -PathType Container)) { New-Item -ItemType Directory -Path $Run | Out-Null }
@@ -144,17 +144,20 @@ if ($LASTEXITCODE -ne 0) { throw 'Generating the embedded threshold header faile
 Push-Location -LiteralPath (Join-Path $srcRoot 'ImageMagick')
 try {
     & $make "MAKE=$makeArg" "SHELL=$shellArg" "-j$Jobs" 'MagickCore/libMagickCore-7.Q16HDRI.la' 'MagickWand/libMagickWand-7.Q16HDRI.la' 'Magick++/lib/libMagick++-7.Q16HDRI.la' *> (Join-Path $logs 'imagemagick-build.log')
-    if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $logs 'imagemagick-build.log') -Tail 100; throw 'ImageMagick library build failed.' }
+    if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $logs 'imagemagick-build.log') -Tail 100; throw 'ImageMagick library build failed.' }
 } finally { Pop-Location }
 & $Python (Join-Path $PSScriptRoot 'imagemagick-windows.py') archive (Join-Path $srcRoot 'ImageMagick') $ar $ranlib
 if ($LASTEXITCODE -ne 0) { throw 'Repairing the ImageMagick archive failed.' }
 $im = Join-Path $srcRoot 'ImageMagick'
 $inc = Join-Path $tools 'include\ImageMagick-7'
 New-Item -ItemType Directory -Force -Path (Join-Path $inc 'MagickCore'), (Join-Path $inc 'MagickWand'), (Join-Path $inc 'Magick++') | Out-Null
-Copy-Item -Path (Join-Path $im 'MagickCore\*.h') -Destination (Join-Path $inc 'MagickCore') -Force
-Copy-Item -Path (Join-Path $im 'MagickWand\*.h') -Destination (Join-Path $inc 'MagickWand') -Force
+foreach ($component in 'MagickCore', 'MagickWand', 'Magick++') {
+    $source = if ($component -eq 'Magick++') { 'Magick++\lib\Magick++' } else { $component }
+    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $im $source) -File -Filter '*.h') {
+        Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $inc $component) -Force
+    }
+}
 Copy-Item -LiteralPath (Join-Path $im 'Magick++\lib\Magick++.h') -Destination $inc -Force
-Copy-Item -Path (Join-Path $im 'Magick++\lib\Magick++\*.h') -Destination (Join-Path $inc 'Magick++') -Force
 Copy-Item -LiteralPath (Join-Path $im 'MagickCore\.libs\libMagickCore-7.Q16HDRI.a'), (Join-Path $im 'MagickWand\.libs\libMagickWand-7.Q16HDRI.a'), (Join-Path $im 'Magick++\lib\.libs\libMagick++-7.Q16HDRI.a') -Destination (Join-Path $tools 'lib') -Force
 
 Write-Host 'Configuring ktools'
@@ -173,9 +176,9 @@ $cmakeArgs = @(
     "-DCMAKE_CXX_STANDARD_LIBRARIES=$stdLibs", '-DCMAKE_EXE_LINKER_FLAGS=-static'
 )
 & $Cmake @cmakeArgs *> (Join-Path $logs 'ktools-configure.log')
-if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $logs 'ktools-configure.log') -Tail 100; throw 'ktools configure failed.' }
+if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $logs 'ktools-configure.log') -Tail 100; throw 'ktools configure failed.' }
 & $Cmake --build (Join-Path $Run 'ktools-build') --parallel $Jobs *> (Join-Path $logs 'ktools-build.log')
-if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $logs 'ktools-build.log') -Tail 100; throw 'ktools build failed.' }
+if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $logs 'ktools-build.log') -Tail 100; throw 'ktools build failed.' }
 foreach ($tool in 'ktech.exe', 'krane.exe') {
     $built = Join-Path $Run "ktools-build\$tool"
     Assert-SystemPe $built

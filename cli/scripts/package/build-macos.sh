@@ -11,16 +11,16 @@ run="$1"
 
 directory_failed() {
   echo "preflight_directory_failed: $1" >&2
-  exit 2
+  exit 71
 }
 
-[[ "$run" == /* && "$run" != *[[:space:],]* && ! -e "$run" && ! -L "$run" ]] ||
-  directory_failed "Use a new absolute build path without commas or whitespace"
+[[ "$run" == /* && "$run/" != */../* && "$run" != *[[:space:],]* && ! -e "$run" && ! -L "$run" ]] ||
+  directory_failed "Use a new absolute build path without .. components, commas or whitespace"
 # Permit the system-owned /tmp and /var aliases, never aliases inside them.
 parent="$(dirname "$run")"
 while [[ "$parent" != / ]]; do
   if [[ -L "$parent" ]]; then
-    [[ ( "$parent" == /tmp || "$parent" == /var ) && "$(readlink "$parent")" == "private$parent" ]] ||
+    [[ ( "$parent" == /tmp || "$parent" == /var ) && "$(stat -f %u "$parent")" == 0 && "$(readlink "$parent")" == "private$parent" ]] ||
       directory_failed "Linked parent directory"
   fi
   parent="$(dirname "$parent")"
@@ -32,7 +32,7 @@ probe="$run/tmp/write-probe"
   directory_failed "Cannot write, read, rename or remove a test file"
 
 export MACOSX_DEPLOYMENT_TARGET=11.0 TMPDIR="$run/tmp" UV_CACHE_DIR="$run/cache"
-export PYTHONDONTWRITEBYTECODE=1 PYINSTALLER_CONFIG_DIR="$run/pyinstaller"
+export UV_NO_CONFIG=1 PYTHONDONTWRITEBYTECODE=1 PYINSTALLER_CONFIG_DIR="$run/pyinstaller"
 uv="${UV:-uv}"
 python="$run/env/bin/python"
 "$uv" venv --python "${PYTHON:-python3.13}" "$run/env" &&
@@ -42,13 +42,15 @@ sys.exit(sys.version_info[:2] != (3, 13) or platform.machine() != "arm64"
          or not os.path.samefile(sys.prefix, sys.argv[1]))
 ' "$run/env" || {
     echo "preflight_uv_failed: Cannot create or launch the Python 3.13 arm64 environment" >&2
-    exit 2
+    exit 72
   }
 if [[ $# == 2 ]]; then
   echo "preflight_ok: Kept the probe directory. Use a different new path for the full build."
   exit 0
 fi
 
+# Reserve 71/72 for preflight, even when a downstream tool exits with those codes.
+trap 'exit 1' ERR
 export CMAKE="${CMAKE:-cmake}"
 "$CMAKE" --version
 export SDKROOT="$(xcrun --show-sdk-path)"

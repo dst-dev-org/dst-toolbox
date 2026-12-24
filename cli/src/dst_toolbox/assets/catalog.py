@@ -70,7 +70,7 @@ def summarize(path, budget):
         budget.charge(path, 1024 * 1024)
         raw = read_bytes(path, 1024 * 1024)
         try:
-            texture, _ = xmlio.parse(raw)
+            texture, elements = xmlio.parse(raw)
         except Problem as error:
             if error.code == "invalid_atlas" and xmlio.xml_reader()(raw, forbid_dtd=True).tag != "Atlas":
                 return None, ["non_atlas_xml"]
@@ -78,8 +78,7 @@ def summarize(path, budget):
         page = path.with_name(texture)
         if not is_link(page) and page.is_file():
             budget.charge(page, 64 * 1024 * 1024)
-        budget.charge(path, 1024 * 1024)
-        data, warnings = xmlio.inspect(path)
+        data, warnings, _ = xmlio.preview_parsed(path, texture, elements)
         return {"kind": "atlas", "texture": data["texture"],
                 "elements": [e["name"] for e in data["elements"]],
                 "policy": data["detected_policy"]}, warnings

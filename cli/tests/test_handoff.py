@@ -99,20 +99,19 @@ class Branch(unittest.TestCase):
     def test_completed_build_must_bind_revision_and_archive(self):
         (self.root / "build").mkdir()
         with self.assertRaisesRegex(data.Failure, "missing_receipt"):
-            flow.provenance(self.root, self.rev, "b" * 64, False, False)
-        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, False, True), "legacy")
-        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, True, False), "built")
-        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, False, False), "built")
+            flow.provenance(self.root, self.rev, "b" * 64, False)
+        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, True), "built")
+        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, False), "built")
         for revision, archive in ((self.rev, "c" * 64), ("f" * 40, "b" * 64)):
             with self.assertRaisesRegex(data.Failure, "receipt_mismatch"):
-                flow.provenance(self.root, revision, archive, False, True)
+                flow.provenance(self.root, revision, archive, False)
 
     def test_end_to_end_with_pinned_revision_and_retry(self):
         from argparse import Namespace
 
         def invoke(action, place, **opts):
             args = Namespace(action=action, work=None, completed=self.root / place,
-                             replace=None, revision=None, trust_legacy_build=True, **opts)
+                             replace=None, revision=None, **opts)
             with patch.object(flow.platform, "system", return_value="Windows" if action == "windows" else "Darwin"), \
                     patch.object(flow.platform, "machine", return_value="AMD64" if action == "windows" else "arm64"):
                 return flow.execute(args)
@@ -133,6 +132,7 @@ class Branch(unittest.TestCase):
             flow.snapshot(self.rev, work, create=True)
             (work / "build/verify").mkdir(parents=True)
             (work / "build/verify/verified.json").write_bytes(data.encode({"archive": "a" * 64}))
+            flow.provenance(work, self.rev, "a" * 64, True)
         with patch.object(data, "run", side_effect=selftest):
             first = invoke("mac", "first")
             self.assertEqual(first["task"]["phase"], "waiting_windows")
@@ -147,6 +147,10 @@ class Branch(unittest.TestCase):
             with patch.object(flow, "REPO", win):
                 with patch.object(data, "run", side_effect=OSError("secret path")):
                     with self.assertRaises(OSError):
+                        invoke("windows", "second")
+                self.assertEqual(invoke("status", "second")["qa"], first["qa"])
+                with patch.object(data, "run", side_effect=data.Failure("selftest_failed")):
+                    with self.assertRaisesRegex(data.Failure, "selftest_failed"):
                         invoke("windows", "second")
                 status = invoke("status", "second")
                 self.assertNotIn("secret", json.dumps(status))
@@ -195,3 +199,84 @@ class Evidence(unittest.TestCase):
                 dest.writestr(name, b"tampered")
             with self.assertRaises(data.Failure):
                 data.samples(buffer.getvalue(), "mac")
+
+    def test_strict_report_fields_and_types(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        report = data.samples(fixture(root, "mac"), "mac")
+        for override in (dict(extra=1), dict(schema=True), dict(machine=None),
+                         dict(checks=dict.fromkeys(data.LOCAL)), dict(files=dict.fromkeys(data.FILES))):
+            with self.subTest(field=next(iter(override))), self.assertRaises(data.Failure):
+                data.validate(dict(report, **override), "mac", False)
+
+    def test_no_unbounded_reads_or_ambiguous_json(self):
+        from zipfile import ZipFile
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw = fixture(root, "windows")
+        with patch.object(ZipFile, "read", side_effect=AssertionError("unbounded read")):
+            self.assertTrue(data.samples(raw, "windows")["matched"])
+        for raw in (b'{"a":1,"a":2}', b'[' * 2000 + b']' * 2000, b'not json'):
+            with self.assertRaises(data.Failure):
+                data.decode(raw)
+
+    def test_build_status_not_log_text(self):
+        def fake(*args, **kwargs):
+            kwargs["stdout"].write(b"unit test preflight_uv_failed")
+            return exit_code
+        for exit_code, expected in ((1, "build_failed"), (71, "preflight_directory_failed"),
+                                    (72, "preflight_uv_failed")):
+            with tempfile.TemporaryDirectory() as root, patch.object(flow.backend, "invoke", fake):
+                with self.assertRaisesRegex(data.Failure, expected):
+                    flow.build(Path(root), Path(root), "mac")
+
+    def test_no_publication_for_local_errors_or_legacy_and_keep_root_cause(self):
+        from argparse import Namespace
+        args = Namespace(action="finish", completed=Path("/unused"))
+        task = dict(phase="waiting_mac", revision="a"*40, tree="b"*40,
+                    windows=dict(provenance="built"), mac=dict(provenance="built"))
+        for obj, method, value in ((flow, "fetch", ("a"*40, "c"*40)), (flow, "git", b"b"*40),
+                                   (flow.platform, "system", "Darwin"), (flow.platform, "machine", "arm64")):
+            self.enterContext(patch.object(obj, method, return_value=value))
+        self.enterContext(patch.object(flow, "load", return_value=(task, {"windows.zip": b""})))
+        save = self.enterContext(patch.object(flow, "save", side_effect=data.Failure("git_failed")))
+        prepare = self.enterContext(patch.object(flow, "prepare", side_effect=data.Failure("invalid_work_path")))
+        with self.assertRaisesRegex(data.Failure, "invalid_work_path"):
+            flow.execute(args)
+        save.assert_not_called()
+        task["windows"]["provenance"] = "legacy"
+        with self.assertRaisesRegex(data.Failure, "legacy_task"):
+            flow.execute(args)
+        task["windows"]["provenance"] = "built"
+        prepare.side_effect = data.Failure("build_failed")
+        with patch.object(sys, "stderr") as errors, self.assertRaisesRegex(data.Failure, "build_failed"):
+            flow.execute(args)
+        errors.write.assert_any_call("failure_report_not_sent")
+        save.assert_called_once()
+
+    def test_archive_budget_is_enforced_before_writing(self):
+        import io
+        from zipfile import ZipFile
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw = fixture(root, "mac")
+        # Use a regular compressible file to put the expanded total above the ZIP size.
+        report = data.samples(raw, "mac")
+        (root / "icon.png").write_bytes(bytes(4096))
+        report["files"]["icon.png"] = data.digest(bytes(4096))
+        raw = data.exchange(root, report, "mac")
+        dest = root / "dest"
+        dest.mkdir()
+        with ZipFile(io.BytesIO(raw)) as archive:
+            size = sum(i.file_size for i in archive.infolist())
+        with patch.object(data, "MAX_BYTES", size - 1):
+            self.assertLess(len(raw), data.MAX_BYTES)
+            with self.assertRaisesRegex(data.Failure, "invalid_exchange"):
+                data.samples(raw, "mac", dest)
+        self.assertFalse(list(dest.iterdir()))
+
+    def test_verifier_must_report_a_list(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            path = work / "build/verify/verified.json"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(data.encode({"checks": "x"*84, "calls": 84}))
+            with self.assertRaisesRegex(data.Failure, "incomplete_verification"):
+                data.runtime(work, "mac")

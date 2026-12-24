@@ -48,7 +48,7 @@ def checked_key(info):
     return key
 
 
-def check_members(items, directory_start):
+def check_members(items, directory_start, max_expanded=128 * MIB):
     keys = set()
     expanded = 0
     for info in items:
@@ -69,11 +69,11 @@ def check_members(items, directory_start):
             raise Problem("invalid_zip", "目录成员含有数据")
         expanded += info.file_size
         limit(info.file_size, MAX_INPUT, "member_bytes")
-        limit(expanded, 128 * MIB, "expanded_bytes")
+        limit(expanded, max_expanded, "expanded_bytes")
         limit(info.file_size, max(1024, info.compress_size * MAX_DEFLATE_RATIO), "compression_ratio")
 
 
-def members(raw):
+def members(raw, *, expected=None, max_expanded=128 * MIB):
     count, start = check_directory(raw)
     try:
         with warnings.catch_warnings():
@@ -83,7 +83,9 @@ def members(raw):
             items = archive.infolist()
             if len(items) != count:
                 raise Problem("invalid_zip", "ZIP 成员数不符")
-            check_members(items, start)
+            if expected is not None and (count != len(expected) or set(archive.namelist()) != expected):
+                raise Problem("invalid_zip", "ZIP 成员与预期不符")
+            check_members(items, start, max_expanded)
             for info in items:
                 # ZipExtFile otherwise clips output to the declared length before CRC.
                 probe = copy(info)

@@ -12,7 +12,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-if (-not [IO.Path]::IsPathRooted($Backend)) { throw 'Backend must be an absolute directory.' }
+if (-not [IO.Path]::IsPathFullyQualified($Backend)) { throw 'Backend must be an absolute directory.' }
 $Backend = (Resolve-Path -LiteralPath $Backend).Path
 foreach ($tool in 'ktech.exe', 'krane.exe', 'klei-scml-stage.exe', 'fullmoon-dst.exe') {
     if (-not (Test-Path -LiteralPath (Join-Path $Backend $tool) -PathType Leaf)) { throw "Missing backend executable: $tool" }

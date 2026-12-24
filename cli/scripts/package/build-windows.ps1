@@ -34,6 +34,7 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 }
 try {
     if (-not [IO.Path]::IsPathFullyQualified($Run)) { throw 'Supply an absolute build directory.' }
+    if (($Run -split '[\\/]') -contains '..') { throw 'Parent traversal in build path.' }
     $Run = [IO.Path]::GetFullPath($Run)
     if (-not $NativeRun -and $Run -match '[\s,]') { throw 'Use a native build path without spaces or commas.' }
     if (Test-Path -LiteralPath $Run) { throw 'Use a new build directory.' }
@@ -52,91 +53,96 @@ try {
     [IO.File]::Move($probe, "$probe.moved")
     [IO.File]::Delete("$probe.moved")
 } catch {
-    throw "preflight_directory_failed: $($_.Exception.Message)"
+    [Console]::Error.WriteLine("preflight_directory_failed: $($_.Exception.Message)")
+    exit 71
 }
 
-# A probe can be followed by a full build in the same PowerShell process.
+# Restore the caller's environment after either a probe or a full build.
 $previous = @{}
-foreach ($name in 'TEMP', 'TMP', 'TMPDIR', 'UV_CACHE_DIR', 'UV_NO_CONFIG', 'PYTHONDONTWRITEBYTECODE', 'PYINSTALLER_CONFIG_DIR') {
+foreach ($name in 'TEMP', 'TMP', 'TMPDIR', 'UV_CACHE_DIR', 'UV_NO_CONFIG', 'PYTHONDONTWRITEBYTECODE',
+                  'PYINSTALLER_CONFIG_DIR', 'PYTHONUTF8', 'PYTHONIOENCODING', 'PATH', 'DST_SOURCE_CACHE', 'DST_PYTHON',
+                  'DST_TEST_BACKEND', 'DST_TEST_STUB') {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name)
 }
-$env:TEMP = $tmp
-$env:TMP = $tmp
-$env:TMPDIR = $tmp
-if (-not $env:UV_CACHE_DIR) { $env:UV_CACHE_DIR = Join-Path $Run 'uv-cache' }
-$env:UV_NO_CONFIG = '1'
-$env:PYTHONDONTWRITEBYTECODE = '1'
-$env:PYINSTALLER_CONFIG_DIR = Join-Path $Run 'pyinstaller'
-$envDir = Join-Path $Run 'env'
-$venvPython = Join-Path $envDir 'Scripts\python.exe'
 try {
-    if (-not $Uv) { $Uv = (Get-Command uv.exe).Source }
-    if (-not $Python) { $Python = '3.13' }
-    Invoke-Checked $Uv @('venv', '--python', $Python, $envDir)
-    $check = 'import os, sys; sys.exit(sys.version_info[:2] != (3, 13) or sys.maxsize < 2**32 or not os.path.samefile(sys.prefix, sys.argv[1]))'
-    Invoke-Checked $venvPython @('-I', '-c', $check, $envDir)
-} catch {
-    throw "preflight_uv_failed: $($_.Exception.Message)"
-} finally {
+    $env:TEMP = $tmp
+    $env:TMP = $tmp
+    $env:TMPDIR = $tmp
+    if (-not $env:UV_CACHE_DIR) { $env:UV_CACHE_DIR = Join-Path $Run 'uv-cache' }
+    $env:UV_NO_CONFIG = '1'
+    $env:PYTHONUTF8 = '1'
+    $env:PYTHONDONTWRITEBYTECODE = '1'
+    $env:PYINSTALLER_CONFIG_DIR = Join-Path $Run 'pyinstaller'
+    $envDir = Join-Path $Run 'env'
+    $venvPython = Join-Path $envDir 'Scripts\python.exe'
+    try {
+        if (-not $Uv) { $Uv = (Get-Command uv.exe).Source }
+        if (-not $Python) { $Python = '3.13' }
+        Invoke-Checked $Uv @('venv', '--python', $Python, $envDir)
+        $check = 'import os, sys; sys.exit(sys.version_info[:2] != (3, 13) or sys.maxsize < 2**32 or not os.path.samefile(sys.prefix, sys.argv[1]))'
+        Invoke-Checked $venvPython @('-I', '-c', $check, $envDir)
+    } catch {
+        [Console]::Error.WriteLine("preflight_uv_failed: $($_.Exception.Message)")
+        exit 72
+    }
     if ($PreflightOnly) {
-        foreach ($name in $previous.Keys) {
-            Set-Item -LiteralPath "Env:$name" -Value $previous[$name]
-        }
+        Write-Output 'preflight_ok: Kept the probe directory. Use a different new path for the full build.'
+        return
     }
-}
-if ($PreflightOnly) {
-    Write-Output 'preflight_ok: Kept the probe directory. Use a different new path for the full build.'
-    return
-}
 
-$cli = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
-$ktech = Join-Path $cli 'scripts\ktech'
-$null = Get-Command cargo.exe
-Invoke-Checked $Uv @(
-    'pip', 'install', '--python', $venvPython, '--only-binary', ':all:', '--require-hashes',
-    '-r', (Join-Path $PSScriptRoot 'requirements-windows.txt')
-)
-$backend = Join-Path $Run 'backend'
-if ($NativeRun) {
-    $native = (Resolve-Path -LiteralPath $NativeRun).Path
-    New-Item -ItemType Directory -Path $backend | Out-Null
-    foreach ($name in 'ktech.exe', 'krane.exe', 'klei-scml-stage.exe') {
-        Copy-Item -LiteralPath (Join-Path $native "backend\$name") -Destination $backend
-    }
-    foreach ($name in 'src', 'sampler') {
-        New-Item -ItemType Junction -Path (Join-Path $Run $name) -Target (Join-Path $native $name) | Out-Null
-    }
-} else {
-    $native = $Run
-    if ($SourceCache) { $env:DST_SOURCE_CACHE = $SourceCache }
-    & (Join-Path $ktech 'build-windows.ps1') -Run $Run -Python $venvPython
-    & (Join-Path $cli 'native\scml\build-windows.ps1') -Run $Run -Python $venvPython
-}
-
-$lock = Get-Content -LiteralPath (Join-Path $ktech 'windows-sources.lock.json') -Raw | ConvertFrom-Json
-foreach ($item in $lock.sources.PSObject.Properties) {
-    $name = $item.Name + '.tar.gz'
-    $dest = Join-Path $Run $name
-    $found = $false
-    foreach ($dir in @($native, $SourceCache, (Join-Path $native 'source-cache'))) {
-        if (-not $dir) { continue }
-        $file = Join-Path $dir $name
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
-        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $item.Value.sha256) {
-            throw "Source checksum mismatch: $name"
+    $cli = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+    $ktech = Join-Path $cli 'scripts\ktech'
+    $null = Get-Command cargo.exe
+    Invoke-Checked $Uv @(
+        'pip', 'install', '--python', $venvPython, '--only-binary', ':all:', '--require-hashes',
+        '-r', (Join-Path $PSScriptRoot 'requirements-windows.txt')
+    )
+    $backend = Join-Path $Run 'backend'
+    if ($NativeRun) {
+        $native = (Resolve-Path -LiteralPath $NativeRun).Path
+        New-Item -ItemType Directory -Path $backend | Out-Null
+        foreach ($name in 'ktech.exe', 'krane.exe', 'klei-scml-stage.exe') {
+            Copy-Item -LiteralPath (Join-Path $native "backend\$name") -Destination $backend
         }
-        if ([IO.Path]::GetFullPath($file) -ne $dest) { Copy-Item -LiteralPath $file -Destination $dest }
-        $found = $true
-        break
+        foreach ($name in 'src', 'sampler') {
+            New-Item -ItemType Junction -Path (Join-Path $Run $name) -Target (Join-Path $native $name) | Out-Null
+        }
+    } else {
+        $native = $Run
+        if ($SourceCache) { $env:DST_SOURCE_CACHE = $SourceCache }
+        & (Join-Path $ktech 'build-windows.ps1') -Run $Run -Python $venvPython
+        & (Join-Path $cli 'native\scml\build-windows.ps1') -Run $Run -Python $venvPython
     }
-    if (-not $found) { throw "Missing locked source: $name. Supply -SourceCache." }
+
+    $lock = Get-Content -LiteralPath (Join-Path $ktech 'windows-sources.lock.json') -Raw | ConvertFrom-Json
+    foreach ($item in $lock.sources.PSObject.Properties) {
+        $name = $item.Name + '.tar.gz'
+        $dest = Join-Path $Run $name
+        $found = $false
+        foreach ($dir in @($native, $SourceCache, (Join-Path $native 'source-cache'))) {
+            if (-not $dir) { continue }
+            $file = Join-Path $dir $name
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+            if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $item.Value.sha256) {
+                throw "Source checksum mismatch: $name"
+            }
+            if ([IO.Path]::GetFullPath($file) -ne $dest) { Copy-Item -LiteralPath $file -Destination $dest }
+            $found = $true
+            break
+        }
+        if (-not $found) { throw "Missing locked source: $name. Supply -SourceCache." }
+    }
+    if ($env:MINGW_ROOT) { $env:PATH = "$env:MINGW_ROOT\bin;$env:PATH" }
+    Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'build_fullmoon.py'), $Run)
+    Invoke-Checked $venvPython @((Join-Path $ktech 'check_mips.py'), (Join-Path $backend 'ktech.exe'))
+    Invoke-Checked $venvPython @((Join-Path $ktech 'check_atlas.py'), $Run)
+    & (Join-Path $PSScriptRoot 'test-windows.ps1') -Backend $backend -Python $venvPython
+    Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'qa_windows.py'), $backend, (Join-Path $Run 'qa.json'))
+    $outputDir = Join-Path $Run 'output'
+    Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'bundle.py'), $Run, $outputDir)
+    Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'verify.py'), $outputDir, (Join-Path $Run 'verify'))
+} finally {
+    foreach ($name in $previous.Keys) {
+        Set-Item -LiteralPath "Env:$name" -Value $previous[$name]
+    }
 }
-if ($env:MINGW_ROOT) { $env:PATH = "$env:MINGW_ROOT\bin;$env:PATH" }
-Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'build_fullmoon.py'), $Run)
-Invoke-Checked $venvPython @((Join-Path $ktech 'check_mips.py'), (Join-Path $backend 'ktech.exe'))
-Invoke-Checked $venvPython @((Join-Path $ktech 'check_atlas.py'), $Run)
-& (Join-Path $PSScriptRoot 'test-windows.ps1') -Backend $backend -Python $venvPython
-Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'qa_windows.py'), $backend, (Join-Path $Run 'qa.json'))
-$outputDir = Join-Path $Run 'output'
-Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'bundle.py'), $Run, $outputDir)
-Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'verify.py'), $outputDir, (Join-Path $Run 'verify'))

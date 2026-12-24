@@ -133,12 +133,9 @@ def check_pe(path, available=frozenset()):
             pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"],
         ]
         pe.parse_data_directories(directories=directories)
-        imported = []
-        for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", ()):
-            imported.append(entry.dll)
-        for entry in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", ()):
-            imported.append(entry.dll)
-        for raw in imported:
+        imports = [(entry.dll, False) for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", ())]
+        imports.extend((entry.dll, True) for entry in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", ()))
+        for raw, delayed in imports:
             if isinstance(raw, bytes):
                 try:
                     dll = raw.decode("ascii")
@@ -146,15 +143,17 @@ def check_pe(path, available=frozenset()):
                     raise ValueError(f"unreadable import in: {path.name}") from None
             else:
                 dll = str(raw)
-            if not _is_system_dll(dll) and dll.lower() not in available:
+            # Optional ext-* contracts may not resolve at process startup.
+            optional_static = not delayed and dll.lower().startswith("ext-ms-win-")
+            if optional_static or (not _is_system_dll(dll) and dll.lower() not in available):
                 raise ValueError(f"unexpected import in {path.name}: {dll}")
     finally:
         pe.close()
 
 
 def check_windows_runtime(root):
-    # The frozen application adds _internal to its DLL search path. Standalone
-    # backend processes must still work without the Python runtime directory.
+    # Only Python modules load after the bootloader adds _internal to
+    # DLL search paths. Standalone backends also require system imports only.
     binaries = []
     libraries = {}
     for path in root.rglob("*"):
@@ -169,7 +168,7 @@ def check_windows_runtime(root):
     shared = libraries.get(root / "_internal", set())
     for path in binaries:
         available = set()
-        if path.parent != root / "backend":
+        if path.is_relative_to(root / "_internal"):
             available = shared | libraries.get(path.parent, set())
         check_pe(path, available)
 
@@ -290,7 +289,7 @@ def freeze(run, output):
         "python": platform.python_version(),
         "packages": {d.name: d.version for d in metadata.distributions()},
         "native_sources": {f.name: digest(f) for f in source_archives},
-        "sampler": json.loads((SAMPLER / "upstream.lock.json").read_text())["commit"],
+        "sampler": json.loads((SAMPLER / "upstream.lock.json").read_text(encoding="utf-8"))["commit"],
         "components": "licenses/components.json",
         "files": files, "links": links,
     }
@@ -332,7 +331,7 @@ def archive(root, output):
                         tar.addfile(info, stream)
                 else:
                     tar.addfile(info)
-    (output / "SHA256SUMS").write_text(f"{digest(path)}  {path.name}\n")
+    (output / "SHA256SUMS").write_text(f"{digest(path)}  {path.name}\n", encoding="utf-8")
     print(path)
 
 

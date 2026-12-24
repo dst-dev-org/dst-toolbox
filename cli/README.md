@@ -55,7 +55,7 @@ rustup toolchain install 1.99.0-x86_64-pc-windows-gnu --profile minimal
 
 [打包脚本](scripts/package/build-windows.ps1)按[依赖锁](scripts/package/requirements-windows.txt)安装，执行 196 组 mip、135 个图集元素、[完整测试](scripts/package/test-windows.ps1)、[合成 QA](scripts/package/qa_windows.py)和[归档验证](scripts/package/verify.py)。运行包在 `$run\output`，另查 `$run\qa.json` 和 `$run\verify\verified.json`。超时会终止 Windows Job 内的后端和子进程，无法绑定时返回 `backend_job_unavailable`，退出 2。
 
-按[随包说明](scripts/package/PREVIEW-windows.md)执行双向 `selftest`。旧版 [make_exchange.py](scripts/package/make_exchange.py) 仅复现三后端时期的交换样本，格式不同，不能传给 `selftest --compare`。
+按[随包说明](scripts/package/PREVIEW-windows.md)执行双向 `selftest`。
 
 ## 通过 Git 做跨端验收
 
@@ -77,7 +77,9 @@ python3 scripts/package/handoff.py finish --completed /absolute/path/mac-run
 每次命令主动同步一次。Mac 发布任务后 Windows 才执行，状态为 `waiting_mac` 时用原 Mac 目录反向比对，只有 `matched` 表示双向通过。独立的 `qa/cross-platform` 分支只保存任务摘要和自制样本。不会切换当前分支、强推或上传运行包与原始日志。并发推送被拒时重新查状态。
 
 - `mac` 默认使用远端集成分支最新提交，也可用 `--revision` 指定完整祖先提交。替换未结束的任务需要显式传 `--replace` 和当前 QA 提交号。
-- 已完成构建时，将 `--work` 换为 `--completed`，指向含原始 `src/` 和 `build/` 的可信验收目录。脚本核对源码、归档与安装目录，重新运行自检。新构建在 `build/handoff.json` 记录提交号与归档摘要。旧版缺少该记录时，仅在人工确认来源后加 `--trust-legacy-build`，任务标明 `legacy`。已有记录不匹配时始终拒绝。失败时检查本地日志，修正环境后用新目录重试。Windows 和 Mac 反向检查失败只回传阶段和错误码。
+- 复用已完成的交接构建时，将 `--work` 换为 `--completed`，指向保留原始 `src/` 和 `build/` 的验收目录。须有交接脚本生成的 `build/handoff.json` 收据，提交号和归档摘要均须匹配。脚本核对源码、归档与安装目录后重新运行自检。
+- 含 `legacy` 来源的未完成任务只能用 `status` 查看，或在 Mac 上用 `mac --replace <当前 QA OID> --work <新目录>` 替换。提交号取自 `status` 的 `qa` 字段。
+- 本地参数、路径、收据或预检失败不会更新远端任务。Windows 构建或自检、Mac 反向自检运行失败或超时时，脚本尝试回传阶段和错误码。回传失败时保留原始错误，并在 stderr 提示 `failure_report_not_sent`。
 - 两端构建入口先测试目录写读、改名、删除及真实 uv 虚拟环境。单独探测可用 `scripts/package/build-macos.sh "$probe" --preflight-only` 或 `.\scripts\package\build-windows.ps1 -Run $probe -PreflightOnly`。探测目录保留，正式构建另选新路径。目录操作失败为 `preflight_directory_failed`，环境创建或启动失败为 `preflight_uv_failed`。
 
 ## 用自制样例验证转换

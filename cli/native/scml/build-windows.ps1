@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 is required.' }
-if (-not [IO.Path]::IsPathRooted($Run)) { throw 'Supply an absolute build directory.' }
+if (-not [IO.Path]::IsPathFullyQualified($Run)) { throw 'Supply an absolute build directory.' }
 $Run = [IO.Path]::GetFullPath($Run)
 if ($Run -match '[\s,]') { throw 'Use a build path without whitespace or commas.' }
 if (-not (Test-Path -LiteralPath $Run -PathType Container)) { New-Item -ItemType Directory -Path $Run | Out-Null }
@@ -70,9 +70,9 @@ $cmakeArgs = @(
     "-DCMAKE_MAKE_PROGRAM=$Ninja", '-DCMAKE_EXE_LINKER_FLAGS=-static', "-DPython3_EXECUTABLE=$Python"
 )
 & $Cmake @cmakeArgs *> (Join-Path $logs 'scml-configure.log')
-if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $logs 'scml-configure.log') -Tail 80; throw 'klei-scml-stage configure failed.' }
+if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $logs 'scml-configure.log') -Tail 80; throw 'klei-scml-stage configure failed.' }
 & $Cmake --build (Join-Path $Run 'scml-build') --parallel $Jobs *> (Join-Path $logs 'scml-build.log')
-if ($LASTEXITCODE -ne 0) { Get-Content (Join-Path $logs 'scml-build.log') -Tail 100; throw 'klei-scml-stage build failed.' }
+if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $logs 'scml-build.log') -Tail 100; throw 'klei-scml-stage build failed.' }
 $built = Join-Path $Run 'scml-build\klei-scml-stage.exe'
 $objdump = Join-Path $mingwBin 'objdump.exe'
 $format = @(& $objdump -f $built)

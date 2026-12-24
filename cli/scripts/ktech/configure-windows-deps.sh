@@ -2,7 +2,10 @@ set -euo pipefail
 # Run one autotools configure step for the Windows native dependencies.
 # Usage: configure-windows-deps.sh zlib|libpng|imagemagick ROOT MINGW_ROOT
 stage="${1:?stage}"; root="${2:?ROOT}"; mingw="${3:?MINGW_ROOT}"
-export PATH="$mingw/bin:$root/bin:$root/env/Scripts:$PATH"
+# Keep native drive paths for MinGW makefiles, but not in Bash's colon-separated PATH.
+msys_root="$(cygpath -u "$root")"
+msys_mingw="$(cygpath -u "$mingw")"
+export PATH="$msys_mingw/bin:$msys_root/bin:$msys_root/env/Scripts:$PATH"
 export CFLAGS="-O2 -ffile-prefix-map=$root=winbuild" CXXFLAGS="-O2 -ffile-prefix-map=$root=winbuild"
 export CC="$mingw/bin/gcc.exe" CXX="$mingw/bin/g++.exe"
 export AR="$mingw/bin/ar.exe" RANLIB="$mingw/bin/ranlib.exe"

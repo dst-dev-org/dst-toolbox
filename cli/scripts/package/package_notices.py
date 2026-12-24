@@ -128,7 +128,7 @@ def rust_notices(dest, windows):
     target = "x86_64-pc-windows-gnu" if windows else "aarch64-apple-darwin"
     command = ["cargo"]
     if windows:
-        channel = tomllib.loads((CRATE / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+        channel = tomllib.loads((CRATE / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
         command.append(f"+{channel}-{target}")
     # metadata includes unused optional dependencies. Match Cargo's target graph
     # including proc macros and build scripts but excluding tests and examples.
@@ -150,11 +150,11 @@ def build_inputs(dest, windows):
     wheels = "requirements-windows.txt" if windows else "requirements-macos.txt"
     inputs = [
         scml / "upstream.lock.json", scml / "upstream.sha256", *scml.glob("*.patch"),
-        ktech / "windows-sources.lock.json", *ktech.glob("*.patch"), HERE / wheels,
+        *ktech.glob("*.patch"), HERE / wheels,
         CRATE / "Cargo.toml", CRATE / "rust-toolchain.toml",
     ]
     if windows:
-        inputs.append(ktech / "imagemagick-windows.py")
+        inputs.extend((ktech / "windows-sources.lock.json", ktech / "imagemagick-windows.py"))
     for path in inputs:
         folder = dest / "inputs" / path.parent.name
         folder.mkdir(parents=True, exist_ok=True)

@@ -15,7 +15,7 @@ def parse_hunk(lines, index, relative):
     changes = []
     while index < len(lines):
         line = lines[index]
-        if line.startswith(b"@@ ") or line.startswith(b"--- "):
+        if line.startswith((b"@@ ", b"--- ", b"diff --git ")):
             break
         if not line and index == len(lines) - 1:
             break

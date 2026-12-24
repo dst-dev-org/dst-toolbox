@@ -15,27 +15,24 @@ from .paths import member_key
 
 
 def is_link(path):
-    """Treat POSIX symlinks and Windows junctions as links at this boundary."""
-    path = Path(path)
-    try:
-        # Path predicates alone can silently turn inaccessible metadata into False.
-        info = path.lstat()
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    try:
-        if stat.S_ISLNK(info.st_mode):
-            # macOS owns this top-level alias. Do not accept user-created aliases
-            # merely because they resolve to the same directory.
-            if sys.platform == "darwin" and path == Path("/tmp") and info.st_uid == 0:
-                return path.resolve(strict=True) != Path("/private/tmp")
+    """Check each component before following it, including parents of new files."""
+    path = Path(path).absolute()
+    for part in (*reversed(path.parents), path):
+        try:
+            info = part.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                # Only macOS's own top-level temporary directory aliases.
+                if (sys.platform == "darwin" and part in (Path("/tmp"), Path("/var"))
+                        and info.st_uid == 0 and part.resolve(strict=True) == Path("/private") / part.name):
+                    continue
+                return True
+            if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except (OSError, RuntimeError):
             return True
-        if getattr(path, "is_junction", lambda: False)():
-            return True
-        return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-    except (OSError, RuntimeError):
-        return True
+    return False
 
 
 def flat_name(name):
@@ -59,9 +56,11 @@ def read_bytes(path, maximum=64 * 1024 * 1024):
 @contextmanager
 def staging(target):
     flat_name(target.name)
+    if is_link(target.parent):
+        raise Problem("output_unavailable", "输出目录不能经过链接", status=2)
     if os.path.lexists(target):
         raise Problem("output_exists", "目标已存在，请指定新路径", status=2)
-    if not target.parent.is_dir() or is_link(target.parent):
+    if not target.parent.is_dir():
         raise Problem("output_unavailable", "请指定已有的普通父目录", status=2)
     with tempfile.TemporaryDirectory(prefix=".dst-", dir=target.parent) as root:
         yield Path(root)

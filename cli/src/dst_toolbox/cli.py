@@ -63,7 +63,9 @@ class Parser(argparse.ArgumentParser):
                 details["option"] = flag
         elif "required:" in message:
             missing = message.partition("required:")[2].strip().split(", ")
-            details["required"] = [flag for flag in missing if flag in self._option_string_actions]
+            known = set(self._option_string_actions)
+            known.update(a.metavar or a.dest for a in self._actions if not a.option_strings)
+            details["required"] = [flag for flag in missing if flag in known]
         raise Problem(
             "invalid_arguments",
             "参数不符合用法，请查看 --help",

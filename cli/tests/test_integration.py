@@ -1,6 +1,8 @@
 """Shared behavior required by the two packaged CLIs."""
 from pathlib import Path
+import stat
 import sys
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -17,7 +19,9 @@ class IntegratedBackends(unittest.TestCase):
             root = Path(directory)
             (root / "art.png").touch()
             # Simulate a Windows junction even on hosts lacking junction support.
-            with patch.object(Path, "is_junction", return_value=True, create=True):
+            original = Path.lstat
+            junction = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            with patch.object(Path, "lstat", lambda p: junction if p == root else original(p)):
                 self.assertTrue(files.is_link(root))
                 for function, args, code in (
                     (batch.plan, (root, "tex"), "input_unavailable"),

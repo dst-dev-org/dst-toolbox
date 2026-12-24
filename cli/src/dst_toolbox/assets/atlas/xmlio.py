@@ -104,7 +104,10 @@ def candidate(items, width, height, policy):
 
 def preview(path):
     """Use the exact bytes inspected here again when decoding a page."""
-    filename, items = parse(read_bytes(path, 1024 * 1024))
+    return preview_parsed(path, *parse(read_bytes(path, 1024 * 1024)))
+
+
+def preview_parsed(path, filename, items):
     data = {
         "kind": "atlas",
         "container": "xml",

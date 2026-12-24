@@ -7,14 +7,16 @@ import os
 from pathlib import Path
 import platform
 import re
-import stat
 import subprocess
 import sys
 import tarfile
+import zlib
 from zipfile import BadZipFile, ZipFile
 
 import handoff_data as data
 from handoff_data import Failure, require
+from dst_toolbox.assets import backend
+from dst_toolbox.errors import Problem
 
 REPO = Path(__file__).resolve().parents[3]
 CODE = "refs/heads/integration/cross-platform"
@@ -24,7 +26,8 @@ PHASES = {"waiting_windows", "windows_failed", "waiting_mac", "mac_failed", "mat
 
 
 def git(*args, raw=None):
-    result = subprocess.run(["git", *args], cwd=REPO, input=raw, capture_output=True, timeout=120)
+    result = subprocess.run(["git", *args], cwd=REPO, input=raw, capture_output=True, timeout=120,
+                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"})
     if result.returncode:
         # Never relay a remote URL, auth prompt or user path in a QA report.
         raise Failure("push_rejected_check_status" if args[0] == "push" else "git_failed")
@@ -35,7 +38,10 @@ def fetch():
     refs = {name: oid for oid, name in (line.split() for line in
             git("ls-remote", "--refs", "origin", CODE, QA).decode().splitlines())}
     require(CODE in refs, "integration_missing")
-    git("fetch", "--no-tags", "--no-write-fetch-head", "origin", *refs)
+    # Fetch precisely the two advertised snapshots, ignoring suffix matches.
+    oids = [refs[name] for name in (CODE, QA) if name in refs]
+    require(all(re.fullmatch("[0-9a-f]{40}", oid) for oid in oids), "invalid_revision")
+    git("fetch", "--no-tags", "--no-write-fetch-head", "--", "origin", *oids)
     return refs[CODE], refs.get(QA)
 
 
@@ -75,7 +81,11 @@ def snapshot(revision, work, *, create):
             src.mkdir()
             source.extractall(src)
         expected = {item.filename for item in source.infolist() if not item.is_dir()}
-        actual = {p.relative_to(src).as_posix() for p in src.rglob("*") if not p.is_dir()}
+        actual = set()
+        for path in src.rglob("*"):
+            require(not data.is_link(path), "source_mismatch")
+            if not path.is_dir():
+                actual.add(path.relative_to(src).as_posix())
         require(actual == expected, "source_mismatch")
         for item in source.infolist():
             if not item.is_dir():
@@ -92,25 +102,25 @@ def build(work, cli, host):
     for name in ("DST_NATIVE_RUN", "DST_TEST_BACKEND", "DST_TEST_STUB", "PYTHONOPTIMIZE"):
         env.pop(name, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    command = (["pwsh", "-NoProfile", "-File", "scripts/package/build-windows.ps1", "-Run"]
+    command = (["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/package/build-windows.ps1", "-Run"]
                if host == "windows" else ["bash", "scripts/package/build-macos.sh"])
     log = work / "build.log"
-    print(f"Build log: {log}", file=sys.stderr)
     with log.open("xb") as stream:
-        result = subprocess.run([*command, str(work / "build")], cwd=cli, env=env,
-                                stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode:
-        tail = log.read_bytes()[-8192:]
-        for code in ("preflight_directory_failed", "preflight_uv_failed"):
-            if code.encode() in tail:
-                raise Failure(code)
-        raise Failure("build_failed")
+        try:
+            status = backend.invoke(Path(command[0]), cli, [*command[1:], str(work / "build")], 3600,
+                                    stdout=stream, stderr=subprocess.STDOUT, env=env)
+        except Problem as exc:
+            raise Failure("build_timeout" if exc.code == "backend_timeout" else "build_failed") from None
+    if status:
+        raise Failure({71: "preflight_directory_failed", 72: "preflight_uv_failed"}.get(status, "build_failed"))
 
 
-FAILURES = {
-    "preflight_directory_failed", "preflight_uv_failed", "build_failed", "invalid_work_path",
+# Only failures from an actual run may advance a remote task.
+RUN_FAILURES = {"build_failed", "build_timeout", "selftest_failed", "selftest_timeout"}
+FAILURES = RUN_FAILURES | {
+    "preflight_directory_failed", "preflight_uv_failed", "invalid_work_path",
     "revision_mismatch", "source_mismatch", "incomplete_verification", "missing_archive",
-    "archive_mismatch", "manifest_mismatch", "runtime_mismatch", "incomplete_qa", "selftest_failed",
+    "archive_mismatch", "manifest_mismatch", "runtime_mismatch", "incomplete_qa",
     "invalid_selftest", "sample_mismatch", "invalid_sample", "exchange_size", "invalid_exchange",
     "missing_receipt", "receipt_mismatch", "mac_archive_mismatch", "git_failed", "local_error",
 }
@@ -125,19 +135,20 @@ def validate_task(task, files):
         require(isinstance(task.get("failure"), str) and task["failure"] in FAILURES, "invalid_failure")
     if phase == "matched":
         fields.add("reverse_checks")
-        require(task.get("reverse_checks") == len(data.PEER), "invalid_summary")
+        require(type(task.get("reverse_checks")) is int and task["reverse_checks"] == len(data.PEER), "invalid_summary")
     require(set(task) == fields and phase in PHASES and type(task["schema"]) is int and task["schema"] == 1
             and all(re.fullmatch("[0-9a-f]{40}", task[key]) for key in ("revision", "tree")), "invalid_task")
     require(set(files) == {"task.json"} | {host + ".zip" for host in hosts}, "unexpected_file")
     for host in hosts:
         summary = task[host]
         win = host == "windows"
-        require(set(summary) == {"archive", "verified", "exchange", "checks", "provenance"} | ({"qa"} if win else set())
+        required = {"archive", "verified", "exchange", "checks", "provenance"} | ({"qa"} if win else set())
+        require(isinstance(summary, dict) and set(summary) == required
                 and summary["provenance"] in ("legacy", "built")
                 and re.fullmatch("[0-9a-f]{64}", summary["archive"])
-                and type(summary["verified"]) is int and summary["verified"] >= (83 if win else 84)
-                and summary["checks"] == len(data.PEER if win else data.LOCAL)
-                and (not win or summary["qa"] == 31), "invalid_summary")
+                and type(summary["verified"]) is int and summary["verified"] >= data.VERIFY_MIN[host]
+                and type(summary["checks"]) is int and summary["checks"] == len(data.PEER if win else data.LOCAL)
+                and (not win or (type(summary["qa"]) is int and summary["qa"] == data.QA_CALLS)), "invalid_summary")
         raw = files[host + ".zip"]
         require(data.digest(raw) == summary["exchange"], "exchange_mismatch")
         data.samples(raw, host)
@@ -145,7 +156,7 @@ def validate_task(task, files):
 
 def load(head):
     files = read_files(head)
-    task = json.loads(files["task.json"])
+    task = data.decode(files["task.json"])
     validate_task(task, files)
     return task, files
 
@@ -159,16 +170,8 @@ def save(head, task, files):
 def prepare(work, host, revision, reuse):
     # Reject redirects before writing even the first source file or build log.
     require(".." not in work.parts, "invalid_work_path")
-    for path in (*reversed(work.parents), work, work / "src", work / "build"):
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            continue
-        if (sys.platform == "darwin" and path in (Path("/tmp"), Path("/var")) and info.st_uid == 0
-                and path.resolve(strict=True) == Path("/private") / path.name):
-            continue
-        require(stat.S_ISDIR(info.st_mode) and not (getattr(info, "st_file_attributes", 0)
-                & stat.FILE_ATTRIBUTE_REPARSE_POINT), "invalid_work_path")
+    for path in (work, work / "src", work / "build"):
+        require(not data.is_link(path) and (not path.exists() or path.is_dir()), "invalid_work_path")
     if not reuse:
         require(not re.search(r"[\s,]", str(work)), "invalid_work_path")
         try:
@@ -181,17 +184,16 @@ def prepare(work, host, revision, reuse):
         build(work, cli, host)
 
 
-def provenance(work, revision, archive, fresh, trust_legacy):
+def provenance(work, revision, archive, fresh):
     """Prevent accidental mixing of a source snapshot and a different successful build."""
     path = work / "build/handoff.json"
     receipt = {"revision": revision, "archive": archive}
+    require(not data.is_link(path), "invalid_work_path")
     if fresh:
         with path.open("xb") as stream:
             stream.write(data.encode(receipt))
-    elif not path.exists():
-        require(trust_legacy, "missing_receipt")
-        return "legacy"
-    require(json.loads(path.read_bytes()) == receipt, "receipt_mismatch")
+    require(path.is_file(), "missing_receipt")
+    require(data.decode(path.read_bytes()) == receipt, "receipt_mismatch")
     return "built"
 
 
@@ -204,7 +206,10 @@ def execute(args):
     require((platform.system(), platform.machine().lower()) == data.HOSTS[host], "wrong_host")
     work = (args.completed or args.work).absolute()
     if args.action == "mac":
-        require(not task or task["phase"] == "matched" or args.replace == head, "task_active")
+        if args.replace is not None:
+            require(args.replace == head, "task_active")
+        else:
+            require(not task or task["phase"] == "matched", "task_active")
         revision = args.revision or code
         require(re.fullmatch("[0-9a-f]{40}", revision), "invalid_revision")
         task = {"schema": 1, "revision": revision, "phase": "waiting_windows"}
@@ -213,6 +218,7 @@ def execute(args):
         allowed = ({"waiting_windows", "windows_failed"} if host == "windows"
                    else {"waiting_mac", "mac_failed"})
         require(task and task["phase"] in allowed, "no_pending_task")
+        require(all(task[h]["provenance"] == "built" for h in data.HOSTS if h in task), "legacy_task")
         revision = task["revision"]
     git("merge-base", "--is-ancestor", revision, code)
     tree = git("rev-parse", revision + "^{tree}").decode().strip()
@@ -220,14 +226,14 @@ def execute(args):
 
     try:
         prepare(work, host, revision, args.completed is not None)
-        verified = json.loads((work / "build/verify/verified.json").read_bytes())
-        origin = provenance(work, revision, verified["archive"], args.completed is None, args.trust_legacy_build)
+        verified = data.verified_report(work)
+        origin = provenance(work, revision, verified["archive"], args.completed is None)
+        if args.action == "finish":
+            require(verified["archive"] == task["mac"]["archive"], "mac_archive_mismatch")
         peer = None if args.action == "mac" else files["mac.zip" if host == "windows" else "windows.zip"]
         summary, raw = data.run(work, host, peer)
         require(summary["archive"] == verified["archive"], "receipt_mismatch")
         if args.action == "finish":
-            require(summary["archive"] == task["mac"]["archive"]
-                    and origin == task["mac"]["provenance"], "mac_archive_mismatch")
             task["reverse_checks"] = summary["checks"]
             task["phase"] = "matched"
         else:
@@ -235,14 +241,20 @@ def execute(args):
             task[host] = dict(summary, provenance=origin, exchange=data.digest(raw))
             if host == "windows":
                 task["phase"] = "waiting_mac"
-    except (Failure, OSError, ValueError, TypeError, KeyError, BadZipFile, tarfile.TarError, subprocess.SubprocessError) as exc:
-        if args.action != "mac":
-            code = str(exc) if isinstance(exc, Failure) and str(exc) in FAILURES else "local_error"
-            task.update(phase=host + "_failed", failure=code)
-            save(head, task, files)
+    except Failure as exc:
+        if args.action != "mac" and str(exc) in RUN_FAILURES:
+            failed = dict(task, phase=host + "_failed", failure=str(exc))
+            try:
+                save(head, failed, files.copy())
+            except HANDOFF_ERRORS:
+                print("failure_report_not_sent", file=sys.stderr)
         raise
     task.pop("failure", None)
     return {"qa": save(head, task, files), "task": task}
+
+
+HANDOFF_ERRORS = (Failure, OSError, ValueError, TypeError, KeyError, BadZipFile, tarfile.TarError,
+                  subprocess.SubprocessError, EOFError, RuntimeError, OverflowError, zlib.error)
 
 
 def main():
@@ -252,8 +264,6 @@ def main():
     for action in ("mac", "windows", "finish"):
         cmd = commands.add_parser(action)
         paths = cmd.add_mutually_exclusive_group(required=True)
-        cmd.add_argument("--trust-legacy-build", action="store_true",
-                         help="explicitly trust a pre-handoff build without a local receipt")
         paths.add_argument("--completed", type=Path, help="existing trusted directory with src/ and build/")
         if action != "finish":
             paths.add_argument("--work", type=Path, help="new directory under a writable build root")
@@ -264,8 +274,7 @@ def main():
     try:
         print(json.dumps(execute(args)))
         return 0
-    except (Failure, OSError, ValueError, TypeError, KeyError, BadZipFile, tarfile.TarError, subprocess.SubprocessError) as exc:
-        print(str(exc), file=sys.stderr)
+    except HANDOFF_ERRORS as exc:
         print(json.dumps({"error": str(exc) if isinstance(exc, Failure) else "local_error"}))
         return 1
 

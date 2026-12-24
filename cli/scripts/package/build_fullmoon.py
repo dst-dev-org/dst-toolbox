@@ -17,7 +17,7 @@ def build(run):
     cargo = ["cargo"]
     if windows:
         # Use the GNU host tools too, so no Visual Studio linker is needed.
-        channel = tomllib.loads((CRATE / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+        channel = tomllib.loads((CRATE / "rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
         cargo.append(f"+{channel}-{target}")
     output = run / "cargo"
     env = os.environ.copy()

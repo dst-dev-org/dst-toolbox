@@ -304,13 +304,16 @@ def snapshot(path, folder, stem, allow_resize=False):
     resize_objects(root, resized)
     folders = {number(f, "id"): f.get("name") for f in root.findall("folder")}
     clips = {}
+    seen = set()
     warnings = {"canvas_resized"} if resized else set()
     total = 0
     for entity in indexed(root.findall("entity")).values():
         bank = name(entity.get("name"))
         for clip in indexed(entity.findall("animation")).values():
             key = bank, name(clip.get("name"))
-            require(key not in clips, "duplicate_animation")
+            folded = bank.lower(), key[1].lower()
+            require(folded not in seen, "duplicate_animation", bank=bank, animation=key[1])
+            seen.add(folded)
             limit(len(clips) + 1, 64, "animations")
             length, layout, aliases = prepare_clip(clip, warnings, folders)
             total += ((length + 24) // 25) * (len(clip.findall("timeline")) + 1)

@@ -6,9 +6,14 @@ from pathlib import Path
 
 from ..errors import Problem, limit
 from .catalog import files, inventory, key
-from .files import read_bytes
+from .files import is_link, read_bytes
 from .json_fields import unique_fields
 from .paths import member_key
+
+
+def bank_name(name):
+    # Keep named banks separate even when two distinct names hash to the same ID.
+    return name.lower() if name.isascii() else name
 
 
 class Source:
@@ -26,7 +31,7 @@ class Source:
             if "build" in item:
                 self.builds[item["build"]].append(item)
             for track in item.get("animations", ()):
-                bank = track["bank"] or track["bank_id"]
+                bank = bank_name(track["bank"]) if track["bank"] else track["bank_id"]
                 self.banks[bank].add(track["name"])
                 self.bank_paths[bank].add(item["path"])
             if "elements" in item:
@@ -69,7 +74,7 @@ def manifest(path):
                     raise ValueError
                 values = names(entries)
                 if field == "banks":
-                    source.banks[name] = values
+                    source.banks[bank_name(name)].update(values)
                 elif field == "builds":
                     source.builds[name].append({"symbols": [{"name": v, "id": None} for v in values]})
                 else:
@@ -89,9 +94,15 @@ def manifest(path):
 def extra_sources(options, budget, issues):
     limit(len(options.extra_mod), 8, "extra_mods")
     sources = []
+    if any(not folder.strip() for folder in options.extra_mod):
+        raise Problem("invalid_arguments", "--extra-mod 需要明确的目录", status=2)
+    seen = [Path(options.file)]
     for number, folder in enumerate(options.extra_mod, 1):
         root = Path(folder)
+        if not is_link(root) and root.is_dir() and any(root.samefile(other) for other in seen):
+            continue
         paths = files(root, budget)
+        seen.append(root)
         items, skipped = inventory(root, paths, budget)
         source = Source(f"extra-mod:{number}", paths, items)
         sources.append(source)

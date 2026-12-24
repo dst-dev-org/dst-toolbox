@@ -26,4 +26,4 @@ New-Item -ItemType Directory -Path $out | Out-Null
 
 随包后端按 `manifest.json` 逐项检查，四个后端均为 x64 PE，只依赖 Windows 系统／UCRT DLL。显式 `--backend-root` 仅用于自行信任的外部后端。随包清单用于检查文件一致性，无法验证发布者身份。
 
-仅供内部验证，未签名、未公证、未完成外发审核。`licenses/` 收录已取得的声明。Klei 采样器基于 ds_mod_tools 并有修改。ktech 和 krane 基于 ktools 8025732，应用了 mip 与低 Alpha 补丁，静态链接 ImageMagick 7.1.2-18、libpng 1.6.56 与 zlib 1.3.1。Rust 解析器依赖见 licenses/fullmoon-dst-Cargo.lock。Python、Pillow、defusedxml、PyYAML 与 PyInstaller 版本见清单。仅处理可信输入。请勿对外分发。
+仅供内部验证，未签名、未公证、未完成外发审核。`licenses/` 收录已取得的声明，组件清单和许可来源见 `licenses/components.json`，锁文件与补丁见 `licenses/inputs/`。Klei 采样器基于 ds_mod_tools 并有修改。ktech 和 krane 基于 ktools 8025732，应用了 mip 与低 Alpha 补丁，静态链接 ImageMagick 7.1.2-18、libpng 1.6.56 与 zlib 1.3.1。Rust 解析器依赖见 licenses/fullmoon-dst-Cargo.lock。Python、Pillow、defusedxml、PyYAML 与 PyInstaller 版本见清单。仅处理可信输入。请勿对外分发。

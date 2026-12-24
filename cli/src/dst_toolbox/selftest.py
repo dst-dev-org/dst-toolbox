@@ -14,10 +14,9 @@ from .assets import texture
 from .assets.json_fields import unique_fields
 from .assets.files import is_link, publish, read_bytes, staging
 from .errors import Problem
+from .selftest_contract import FILES, TRACKS
 
 
-FILES = ("demo.zip", "rig.zip", "equipped.zip", "icons.xml", "icons.tex", "icon.png", "frame.png")
-TRACKS = (("demo", 2), ("rig", 24))
 RGBA = ("--compression", "rgba")
 
 
@@ -48,6 +47,10 @@ def reference(folder, work):
             content = read_bytes(folder / name, 4 * 1024 * 1024)
             check(hashlib.sha256(content).hexdigest() == doc["files"][name], "reference_integrity", file=name)
             (dest / name).write_bytes(content)
+    except Problem as exc:
+        if exc.code != "invalid_manifest":
+            raise
+        raise Problem("invalid_reference", "自检报告包含重复字段") from None
     except (ValueError, KeyError, TypeError, RecursionError):
         raise Problem("invalid_reference", "自检报告不完整或格式错误") from None
     return dest

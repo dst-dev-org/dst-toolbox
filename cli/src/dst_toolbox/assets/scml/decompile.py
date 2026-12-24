@@ -6,14 +6,13 @@ from xml.etree import ElementTree as ET
 
 from ...errors import Problem, limit
 from .. import backend, texture
-from ..animation.manifest import FACINGS
+from ..animation.manifest import SUFFIXES
 from ..files import is_link, read_bytes
 from ..inspection import read_binary, read_zip
 from ..symbols import project
 from ..validation import validate
 from .source import MAX_SCML, check_tree, name, number, parse, require, resize_canvas, resize_objects
 
-SUFFIXES = {mask: "_" + label for label, mask in FACINGS.items()}
 
 
 def load(options):
@@ -75,8 +74,11 @@ def check_paths(data):
     for action in anim["animations"]:
         if action["bank"] is None:
             raise Problem("unresolved_names", "没有可靠的 Bank 名称", status=2)
-        key = name(action["bank"]), name(action["name"] + SUFFIXES.get(action["facing"], ""))
-        require(key not in seen, "duplicate_animation")
+        label = name(action["name"] + SUFFIXES.get(action["facing"], ""))
+        key = name(action["bank"]).lower(), label.lower()
+        if key in seen:
+            raise Problem("duplicate_animation", "添加方向后缀后，SCML 动作名忽略大小写发生冲突",
+                          bank=action["bank"], animation=label)
         seen.add(key)
         if not action["frames"] or not 1 <= action["fps"] <= 1000:
             raise Problem("unsupported_timing", "动画为空或帧率无法按毫秒表示", status=2)
