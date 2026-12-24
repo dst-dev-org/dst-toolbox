@@ -22,12 +22,8 @@ uv pip install --python "$python" --only-binary :all: --require-hashes -r "$here
 cd "$here/../.."
 native/scml/build-macos.sh "$run"
 scripts/ktech/build-macos.sh "$run"
-(
-  cd ../scripts/fullmoon-dst
-  export RUSTFLAGS="--remap-path-prefix=$HOME=/builder"
-  cargo build --release --locked --target-dir "$run/cargo"
-  cp "$run/cargo/release/fullmoon-dst" "$run/backend/"
-)
+"$python" scripts/package/build_fullmoon.py "$run"
+"$python" scripts/ktech/check_atlas.py "$run"
 DST_TEST_BACKEND="$run/backend" "$python" -m unittest discover -s tests
 "$python" scripts/package/bundle.py "$run" "$run/output"
 "$python" scripts/package/verify.py "$run/output" "$run/verify"

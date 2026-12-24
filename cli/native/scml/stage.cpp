@@ -4,7 +4,6 @@
 #include <stdexcept>
 #include <sstream>
 #include <cctype>
-#include <unistd.h>
 #include "sampler.inc"
 
 namespace fs = std::filesystem;
@@ -149,18 +148,23 @@ static int convert(const fs::path& input, const fs::path& stage) {
     // A single invocation owns this private stage. Publish no files if all clips vanished.
     auto work = stage / ".sampling";
     require(fs::create_directory(work), "stage_busy");
+    // The caller runs this tool with its working directory at the stage. Keep
+    // these paths relative: Windows filesystem::path is wide, while the pinned
+    // sampler uses narrow C paths. ASCII relative paths work under Unicode
+    // working directories without lossy path conversion.
+    const string work_arg = work.string();
     try {
         char** paths = nullptr;
         int count = 0;
-        build_scml(data, paths, count, work.c_str());
+        build_scml(data, paths, count, work_arg.c_str());
         TiXmlDocument build, anim;
-        require(build.LoadFile((work / "build.xml").c_str()) && build.FirstChildElement("Build"),
+        require(build.LoadFile((work / "build.xml").string().c_str()) && build.FirstChildElement("Build"),
                 "invalid_build_output");
         if (!fs::exists(work / "animation.xml")) {
             require(filtered > 0, "missing_animation_output");
             throw runtime_error("all_filtered animation.xml=absent");
         }
-        require(anim.LoadFile((work / "animation.xml").c_str()) && anim.FirstChildElement("Anims") &&
+        require(anim.LoadFile((work / "animation.xml").string().c_str()) && anim.FirstChildElement("Anims") &&
                 anim.RootElement()->FirstChildElement("anim"), "invalid_animation_output");
         ofstream list(work / "images.lst");
         for (int i = 0; i < count; ++i) list << paths[i] << '\n';
@@ -183,7 +187,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     try {
-        return convert(fs::absolute(argv[2]), fs::absolute(argv[4]));
+        return convert(fs::path(argv[2]), fs::path(argv[4]));
     } catch (const exception& e) {
         cerr << "stage: " << e.what() << '\n';
         return 1;

@@ -8,6 +8,7 @@ from zipfile import ZipFile
 
 from samples import BLADE, HERO, archive, names, string
 from test_texture import BACKEND, ConversionCase
+from windows_support import tool_name
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 IDENTITY = (1, 0, 0, 1, 0, 0)
@@ -127,7 +128,7 @@ class Render(ConversionCase):
             self.assertEqual(self.preview(status=2)["code"], code)
             self.assertFalse((self.cwd / "frame.png").exists())
 
-    @unittest.skipUnless(BACKEND and (Path(BACKEND) / "klei-scml-stage").is_file(), "requires sampler")
+    @unittest.skipUnless(BACKEND and (Path(BACKEND) / tool_name("klei-scml-stage")).is_file(), "requires sampler")
     def test_demo_uses_shared_canvas_and_keeps_glow_in_front(self):
         from PIL import Image
 

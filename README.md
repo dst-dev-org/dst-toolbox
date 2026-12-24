@@ -6,7 +6,7 @@
 
 ## 统一 CLI
 
-[cli/](cli/README.md) 支持 ZIP、ANIM、BILD、KTEX 检查，JSON 帧动画创作、SCML 转换和 Build 换皮。Python 3.11+ 可直接查看能力。转换依赖和 macOS arm64 本机构建见[使用说明](cli/README.md)。现有独立脚本继续可用，两个 Skill 均可独立安装。
+[cli/](cli/README.md) 支持 ZIP、ANIM、BILD、KTEX 检查，JSON 帧动画创作、SCML 转换和 Build 换皮。Python 3.11+ 可直接查看能力。转换依赖和 macOS arm64／Windows x64 本机构建见[使用说明](cli/README.md)。现有独立脚本继续可用，两个 Skill 均可独立安装。
 
 - [模组资源检查与检索](cli/README.md#模组资源检查与检索)静态核对 Lua 引用，按动作、图集或 Symbol 检索资源。
 - [图片预处理与动画编辑](cli/README.md#图片预处理与动画编辑)支持图标预设、缩放、枢轴、图层与帧率调整。

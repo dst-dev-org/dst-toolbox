@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ...errors import Problem
 from .. import archive
-from ..files import publish, read_bytes, staging
+from ..files import is_link, publish, read_bytes, staging
 from ..symbols.convert import write_checked, zip_target
 from ..symbols.project import frames
 from .compiler import sample
@@ -52,11 +52,11 @@ def verify_project(project, stage, options, binary, data, images, comparison):
 
 
 def project_snapshot(folder):
-    if folder.is_symlink() or not folder.is_dir():
+    if is_link(folder) or not folder.is_dir():
         raise Problem("unsafe_path", "SCML 发布目录异常")
     files = {}
     for child in folder.iterdir():
-        if child.is_symlink() or not child.is_file() or child.stat().st_nlink != 1:
+        if is_link(child) or not child.is_file() or child.stat().st_nlink != 1:
             raise Problem("unsafe_path", "工程目录中出现意外链接或文件")
         files[child.name] = hashlib.sha256(read_bytes(child)).digest()
     return files

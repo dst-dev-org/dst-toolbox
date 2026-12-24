@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from dst_toolbox import __version__
 from dst_toolbox.assets import backend
 from dst_toolbox.errors import Problem
+from windows_support import WINDOWS, make_directory_link
 
 
 class Bundle(unittest.TestCase):
@@ -23,7 +24,7 @@ class Bundle(unittest.TestCase):
         self.enterContext(patch.object(sys, "frozen", True, create=True))
         self.manifest = self.base / "manifest.json"
         self.files = {}
-        for name in ("ktech", "klei-scml-stage", "krane"):
+        for name in ("ktech", "klei-scml-stage", "krane", "fullmoon-dst"):
             file = self.folder / (name + (".exe" if sys.platform == "win32" else ""))
             file.write_bytes(name.encode())
             file.chmod(0o755)
@@ -38,7 +39,7 @@ class Bundle(unittest.TestCase):
     def test_nested_tools_checked(self):
         directory = backend.resolve(None).parent
         self.assertEqual(directory, self.folder)
-        for tool in ("klei-scml-stage", "krane", "ktech"):
+        for tool in ("klei-scml-stage", "krane", "fullmoon-dst", "ktech"):
             backend.resolve(directory, tool).write_bytes(b"changed")
             self.rejects("backend_integrity", directory, tool)
         self.rejects("backend_integrity", None)
@@ -65,10 +66,14 @@ class Bundle(unittest.TestCase):
             self.manifest.write_text(value)
             self.rejects("backend_integrity", None)
 
-    @unittest.skipIf(sys.platform == "win32", "requires symlinks")
     def test_reject_alias(self):
         binary = backend.resolve(None)
-        copy = self.base / "outside"
-        binary.rename(copy)
-        binary.symlink_to(copy)
+        if WINDOWS:
+            outside = self.base / "outside"
+            self.folder.rename(outside)
+            make_directory_link(self.folder, outside)
+        else:
+            copy = self.base / "outside"
+            binary.rename(copy)
+            binary.symlink_to(copy)
         self.rejects("backend_integrity", None)

@@ -6,7 +6,7 @@ import unicodedata
 
 from ..errors import Problem, limit
 from .atlas import xmlio
-from .files import read_bytes
+from .files import is_link, read_bytes
 from .inspection import read_binary, read_zip
 from .validation import validate
 
@@ -17,12 +17,8 @@ def key(name):
     return unicodedata.normalize("NFC", name).casefold()
 
 
-def junction(path):
-    return getattr(path, "is_junction", lambda: False)()
-
-
 def files(root):
-    if root.is_symlink() or not root.is_dir() or junction(root):
+    if is_link(root) or not root.is_dir():
         raise Problem("input_unavailable", "需要普通输入目录", status=2)
     paths = {}
     stack = [root]
@@ -36,7 +32,7 @@ def files(root):
                 if entry.name.startswith("."):
                     continue
                 path = Path(entry.path)
-                if entry.is_symlink() or junction(path):
+                if is_link(path):
                     raise Problem("unsafe_path", "扫描范围内不接受链接或联接点", status=2)
                 name = path.relative_to(root).as_posix()
                 if not name.isprintable():

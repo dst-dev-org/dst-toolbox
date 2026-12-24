@@ -4,21 +4,21 @@ from pathlib import Path
 
 from ..errors import Problem, limit
 from . import texture
-from .files import flat_name, publish, read_bytes, staging
+from .files import flat_name, is_link, publish, read_bytes, staging
 
 MAX_BYTES = 128 * 1024 * 1024
 MAX_PIXELS = 64 * 1024 * 1024
 
 
 def plan(directory, to):
-    if directory.is_symlink() or not directory.is_dir():
+    if is_link(directory) or not directory.is_dir():
         raise Problem("input_unavailable", "需要普通输入目录", status=2)
     suffix = ".png" if to == "tex" else ".tex"
     jobs = {}
     for path in directory.iterdir():
         if path.suffix.lower() != suffix:
             continue
-        if path.is_symlink() or not path.is_file():
+        if is_link(path) or not path.is_file():
             raise Problem("unsafe_path", "匹配的输入必须是普通文件")
         flat_name(path.name)
         name = path.stem + "." + to

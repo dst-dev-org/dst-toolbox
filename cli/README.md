@@ -34,7 +34,28 @@ scripts/package/build-macos.sh "$run"
 
 [构建入口](scripts/package/build-macos.sh) 在 `$run` 下新建环境，按[依赖锁](scripts/package/requirements-macos.txt)安装 wheel。[采样器](native/scml/)核对 Klei 文件的 Git 对象和 SHA-256，再在临时副本上应用补丁。[原生工具](scripts/ktech/)共用一次编译的 ImageMagick、libpng 和 ktools 源码。可用 `DST_SOURCE_CACHE` 指向仅含 `ktools.tar.gz`、`ImageMagick.tar.gz`、`libpng.tar.gz` 的本地目录，仍校验摘要。获取失败时检查来源、网络和校验值，换新目录重试。
 
-构建依次运行 196 组 mip 尺寸检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置 ktech、krane、klei-scml-stage 和 fullmoon-dst，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。尚未完成异机、Windows、签名公证或对外分发审核，详见[第三方声明](../NOTICE)。本地包带有 PyYAML、fullmoon-dst 和 Rust 依赖锁。对外分发前仍需逐项核对 Rust 传递依赖的许可与对应源码。
+构建依次运行 196 组 mip 尺寸检查、135 个图集元素检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置 ktech、krane、klei-scml-stage 和 fullmoon-dst，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。尚未完成异机、Windows、签名公证或对外分发审核，详见[第三方声明](../NOTICE)。本地包带有 PyYAML、fullmoon-dst 和 Rust 依赖锁。对外分发前仍需逐项核对 Rust 传递依赖的许可与对应源码。
+
+## 在 Windows x64 独立重建
+
+需要 Windows x64、PowerShell 7、rustup、Git for Windows、WinLibs MinGW-w64 GCC 15.2.0（UCRT posix-seh，地址和 SHA-256 见 [Windows 源码锁](scripts/ktech/windows-sources.lock.json)）、CMake 3.31.10、Ninja、uv、CPython 3.13 和网络。构建目录使用新的绝对路径，不含空白或逗号；最终运行包还会单独解压到中文和空格路径验收。原生脚本接受 `MINGW_ROOT`、`GIT_BASH`、`CMAKE`、`NINJA`、`DST_PYTHON` 环境变量或 `-MingwRoot`、`-GitBash`、`-Cmake`、`-Ninja`、`-Python` 参数；打包脚本另有 `-Uv`、`-SourceCache`。
+
+```powershell
+$env:MINGW_ROOT = 'C:\tools\winlibs\mingw64'
+$env:GIT_BASH = 'C:\Program Files\Git\bin\bash.exe'
+$env:CMAKE = 'C:\tools\python313\Scripts\cmake.exe'
+$env:NINJA = 'C:\tools\python313\Scripts\ninja.exe'
+$env:DST_SOURCE_CACHE = 'D:\dst-cache'   # 可选：ktools/libpng/ImageMagick/zlib 四个 .tar.gz
+$run = 'D:\dst-build\integration'
+rustup toolchain install 1.99.0-x86_64-pc-windows-gnu --profile minimal
+.\scripts\package\build-windows.ps1 -Run $run
+```
+
+清空旧的 `DST_NATIVE_RUN` 后在新的 PowerShell 进程内构建。默认执行 [ktech 和 krane](scripts/ktech/build-windows.ps1)、[SCML](native/scml/build-windows.ps1) 与[锁定的 Rust 解析器](scripts/package/build_fullmoon.py)构建。前两步使用 WinLibs 和固定上游源码，Rust 使用 GNU 主机工具链，四个后端均检查 x64 PE 和 DLL 导入。复用同一修订的三个 C++ 后端时，可显式加 `-NativeRun <原生目录>`，目录需含 backend、src、sampler 和源码缓存，第四个后端仍重新构建。
+
+[打包脚本](scripts/package/build-windows.ps1)按[依赖锁](scripts/package/requirements-windows.txt)安装，执行 196 组 mip、135 个图集元素、[完整测试](scripts/package/test-windows.ps1)、[合成 QA](scripts/package/qa_windows.py)和[归档验证](scripts/package/verify.py)。运行包在 `$run\output`，另查 `$run\qa.json` 和 `$run\verify\verified.json`。超时会终止 Windows Job 内的后端和子进程，无法绑定时返回 `backend_job_unavailable`，退出 2。
+
+按[随包说明](scripts/package/PREVIEW-windows.md)执行双向 `selftest`。旧版 [make_exchange.py](scripts/package/make_exchange.py) 仅复现三后端时期的交换样本，格式不同，不能传给 `selftest --compare`。
 
 ## 用自制样例验证转换
 

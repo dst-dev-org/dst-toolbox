@@ -9,7 +9,7 @@ from ...errors import Problem, limit
 from .. import texture
 from ..anim import DIRECTIONS
 from ..atlas.manifest import unique_fields
-from ..files import flat_name, read_bytes
+from ..files import flat_name, is_link, read_bytes
 from ..reader import strhash
 from ..symbols import project
 from ..symbols.mesh import EPSILON
@@ -179,7 +179,7 @@ def read_actions(doc, build):
 
 
 def load(path):
-    if path.parent.is_symlink():
+    if is_link(path.parent):
         raise Problem("unsafe_path", "工程目录不能是链接")
     try:
         doc = json.loads(read_bytes(path, 1024 * 1024).decode("utf-8"), object_pairs_hook=unique_fields)

@@ -9,11 +9,11 @@ import os
 from urllib.parse import unquote, urlsplit
 import yaml
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from wiki_paths import TYPE_DIRECTORIES, category_path, page_name, resolve_page, selected_page, wiki_category, wiki_files
 from wiki_text import normalize_anchor, physical_lines
 
-REPO = Path(__file__).resolve().parents[3]
 FORMAT = None
 
 

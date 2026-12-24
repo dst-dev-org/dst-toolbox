@@ -11,7 +11,7 @@ from PIL import Image
 
 from . import __version__
 from .assets import texture
-from .assets.files import publish, read_bytes, staging
+from .assets.files import is_link, publish, read_bytes, staging
 from .errors import Problem
 
 
@@ -36,7 +36,7 @@ def pixels(path):
 
 def reference(folder, work):
     # Read a bounded snapshot. Never follow a filename supplied by a report.
-    if folder.is_symlink() or not folder.is_dir():
+    if is_link(folder) or not folder.is_dir():
         raise Problem("reference_missing", "需要自检生成的完整目录", status=2)
     dest = work / "peer"
     dest.mkdir()

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from struct import pack
+import os
 import sys
 import tempfile
 import unittest
@@ -114,7 +115,13 @@ class Assets(unittest.TestCase):
 
     def test_member_names(self):
         for path in ("../abc", "/x", "x//y", "C:abc", "dir\\x", "dir/AUX.foo", "COM1 ", "./x"):
-            self.reject(archive({path: b""}), "unsafe_path")
+            with self.subTest(path=path):
+                raw = archive({path: b""})
+                if path == "dir\\x" and os.name == "nt":
+                    # zipfile.writestr normalizes backslashes on Windows; put the
+                    # original member name back into both ZIP headers as raw bytes.
+                    raw = raw.replace(b"dir/x", b"dir\\x")
+                self.reject(raw, "unsafe_path")
         for x, y in [("x", "X"), ("e\u0301", "é"), ("d", "d/")]:
             self.reject(archive({x: b"", y: b""}), "duplicate_member")
         link = ZipInfo("alias")

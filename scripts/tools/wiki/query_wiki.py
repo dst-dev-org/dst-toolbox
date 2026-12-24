@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import re
 import sys
-from wiki_data import REPO, bounded, brief, digest, load, page, safe_page
+from wiki_data import bounded, brief, digest, load, page, safe_page
 
 
 def words(text):

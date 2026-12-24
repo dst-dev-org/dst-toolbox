@@ -4,10 +4,10 @@ from collections import defaultdict
 import json
 from pathlib import Path
 import re
-import subprocess
 from tempfile import TemporaryDirectory
 
 from ..errors import Problem, limit
+from . import backend
 from .catalog import files, inventory, key
 from .files import read_bytes
 from .paths import member_key
@@ -29,16 +29,11 @@ def parse_lua(binary, source, work):
     path = work / "input.lua"
     path.write_bytes(source)
     output = work / "facts.json"
-    try:
-        with output.open("wb") as stream:
-            result = subprocess.run([binary, "audit", "input.lua", path], cwd=work,
-                                    stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.DEVNULL,
-                                    timeout=20)
-    except subprocess.TimeoutExpired:
-        raise Problem("backend_timeout", "Lua 解析超时", status=2) from None
+    with output.open("wb") as stream:
+        status = backend.invoke(binary, work, ["audit", "input.lua", path], 20, stdout=stream)
     try:
         doc = json.loads(read_bytes(output, 32 * 1024 * 1024))
-        if result.returncode not in (0, 1) or doc["coverage"]["status"] not in ("complete", "partial", "failed"):
+        if status not in (0, 1) or doc["coverage"]["status"] not in ("complete", "partial", "failed"):
             raise ValueError
         lines = {anchor["id"]: anchor["start"]["line"] for anchor in doc["anchors"]}
         calls = [(lines[r["anchor_id"]], r) for r in doc["records"] if r["kind"] in ("call", "assignment")]

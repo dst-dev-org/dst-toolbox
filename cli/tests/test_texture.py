@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from test_cli import ENTRY
+from windows_support import install_stub, stub_env
 
 BACKEND = os.environ.get("DST_TEST_BACKEND")
 
@@ -20,11 +21,15 @@ class ConversionCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.cwd = Path(folder.name)
 
-    def call(self, *args, status=0, backend=BACKEND):
+    def call(self, *args, status=0, backend=BACKEND, env=None):
         flags = ["--backend-root", backend] if backend else []
+        child_env = os.environ.copy()
+        if env:
+            child_env.update(env)
         result = subprocess.run(
             [sys.executable, "-B", ENTRY, "--json", *flags, *args],
             cwd=self.cwd,
+            env=child_env,
             capture_output=True,
             check=False,
             timeout=15,
@@ -112,8 +117,24 @@ class Texture(ConversionCase):
         self.call(*args[:5], "bad.tex", status=1)
         self.assertFalse((self.cwd / "bad.tex").exists())
 
-    @unittest.skipUnless(os.name == "posix", "shell test doubles")
     def test_failed_backends(self):
+        if os.name == "nt":
+            folder = self.cwd / "fake"
+            folder.mkdir()
+            install_stub(folder, "ktech", self)
+            for mode, code in [
+                ("noise_exit0", "backend_output_missing"),
+                ("exit9", "backend_failed"),
+                ("sleep5", "backend_timeout"),
+            ]:
+                with self.subTest(mode=mode):
+                    obj = self.call(
+                        "assets", "tex", "pack", self.source, "--out", "no.tex", "--timeout", "1",
+                        backend=folder, status=2, env=stub_env(mode),
+                    )
+                    self.assertEqual(obj["code"], code)
+                    self.assertFalse((self.cwd / "no.tex").exists())
+            return
         fake = self.cwd / "ktech"
         for script, code in [
             ("echo noise; exit 0", "backend_output_missing"),

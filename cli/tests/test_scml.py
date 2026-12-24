@@ -11,14 +11,17 @@ from zipfile import ZipFile
 
 from samples import archive
 from test_texture import BACKEND, ConversionCase
+from windows_support import copy_tool, install_stub, stub_env, tool_name, WINDOWS
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 NATIVE = (
-    BACKEND and (Path(BACKEND) / "krane").is_file() and (Path(BACKEND) / "klei-scml-stage").is_file()
+    BACKEND
+    and (Path(BACKEND) / tool_name("krane")).is_file()
+    and (Path(BACKEND) / tool_name("klei-scml-stage")).is_file()
 )
 
 
-@unittest.skipUnless(NATIVE, "requires M5 arm64 backends")
+@unittest.skipUnless(NATIVE, "requires M5 native backends")
 class Scml(ConversionCase):
     def setUp(self):
         super().setUp()
@@ -240,7 +243,7 @@ class Scml(ConversionCase):
     def test_backend_dependencies(self):
         folder = self.cwd / "only-tex"
         folder.mkdir()
-        (folder / "ktech").symlink_to(Path(BACKEND) / "ktech")
+        copy_tool(folder, "ktech")
         self.call("doctor", "--for", "assets.anim.unpack", backend=folder, status=2)
         self.call("assets", "anim", "pack", self.path, "--out", "bad.zip", backend=folder, status=2)
         self.call(
@@ -291,11 +294,18 @@ class Scml(ConversionCase):
         folder = self.cwd / "backend"
         folder.mkdir()
         for tool in ("ktech", "klei-scml-stage"):
-            (folder / tool).symlink_to(Path(BACKEND) / tool)
-        krane = folder / "krane"
-        krane.write_text("#!/bin/sh\nexit 0\n")
-        krane.chmod(0o755)
-        result = self.call("assets", "anim", "unpack", "a.zip", "--out", "bad", backend=folder, status=2)
+            copy_tool(folder, tool)
+        if WINDOWS:
+            install_stub(folder, "krane", self)
+            env = stub_env("krane_zero")
+        else:
+            krane = folder / tool_name("krane")
+            krane.write_text("#!/bin/sh\nexit 0\n")
+            krane.chmod(0o755)
+            env = None
+        result = self.call(
+            "assets", "anim", "unpack", "a.zip", "--out", "bad", backend=folder, status=2, env=env
+        )
         self.assertEqual(result["code"], "backend_output_missing")
         self.assertFalse((self.cwd / "bad").exists())
 
@@ -308,15 +318,23 @@ class Scml(ConversionCase):
     def test_empty_native_frames_are_not_success(self):
         folder = self.cwd / "stub"
         folder.mkdir()
-        (folder / "ktech").symlink_to(Path(BACKEND) / "ktech")
-        stub = folder / "klei-scml-stage"
-        real = Path(BACKEND) / stub.name
-        stub.write_text(
-            f'#!/bin/sh\n"{real}" "$@" || exit 1\n/usr/bin/sed -i "" "/<element /d" sampled/animation.xml\n'
-        )
-        stub.chmod(0o755)
+        copy_tool(folder, "ktech")
+        if WINDOWS:
+            install_stub(folder, "klei-scml-stage", self)
+            env = stub_env(
+                "stage_drop_elements",
+                DST_REAL_STAGE=Path(BACKEND) / tool_name("klei-scml-stage"),
+            )
+        else:
+            stub = folder / tool_name("klei-scml-stage")
+            real = Path(BACKEND) / stub.name
+            stub.write_text(
+                f'#!/bin/sh\n"{real}" "$@" || exit 1\n/usr/bin/sed -i "" "/<element /d" sampled/animation.xml\n'
+            )
+            stub.chmod(0o755)
+            env = None
         result = self.call(
-            "assets", "anim", "pack", self.path, "--out", "bad.zip", backend=folder, status=1
+            "assets", "anim", "pack", self.path, "--out", "bad.zip", backend=folder, status=1, env=env
         )
         self.assertEqual(result["code"], "sample_elements")
         self.assertFalse((self.cwd / "bad.zip").exists())
@@ -326,14 +344,21 @@ class Scml(ConversionCase):
         folder = self.cwd / "stub"
         folder.mkdir()
         for tool in ("ktech", "klei-scml-stage"):
-            (folder / tool).symlink_to(Path(BACKEND) / tool)
-        krane = folder / "krane"
-        real = Path(BACKEND) / krane.name
-        krane.write_text(
-            f'#!/bin/sh\n"{real}" "$@" || exit 1\nmkdir -p project\ntouch project/unexpected.png\n'
+            copy_tool(folder, tool)
+        if WINDOWS:
+            install_stub(folder, "krane", self)
+            env = stub_env("krane_unexpected", DST_REAL_KRANE=Path(BACKEND) / tool_name("krane"))
+        else:
+            krane = folder / tool_name("krane")
+            real = Path(BACKEND) / krane.name
+            krane.write_text(
+                f'#!/bin/sh\n"{real}" "$@" || exit 1\nmkdir -p project\ntouch project/unexpected.png\n'
+            )
+            krane.chmod(0o755)
+            env = None
+        self.call(
+            "assets", "anim", "unpack", "a.zip", "--out", "bad", backend=folder, status=1, env=env
         )
-        krane.chmod(0o755)
-        self.call("assets", "anim", "unpack", "a.zip", "--out", "bad", backend=folder, status=1)
         self.assertFalse((self.cwd / "bad").exists())
 
     def test_two_level_rig(self):
@@ -396,16 +421,22 @@ class Scml(ConversionCase):
         stub = self.cwd / "legacy-stub"
         stub.mkdir()
         for tool in ("ktech", "klei-scml-stage"):
-            (stub / tool).symlink_to(Path(BACKEND) / tool)
-        krane = stub / "krane"
-        real = Path(BACKEND) / "krane"
-        krane.write_text(
-            f'#!/bin/sh\n"{real}" "$@" || exit 1\n'
-            '/usr/bin/sed -i "" \'s/length="[0-9]*"/length="20"/g\' native/demo.scml\n'
-        )
-        krane.chmod(0o755)
+            copy_tool(stub, tool)
+        if WINDOWS:
+            install_stub(stub, "krane", self)
+            env = stub_env("krane_short_length", DST_REAL_KRANE=Path(BACKEND) / tool_name("krane"))
+        else:
+            krane = stub / tool_name("krane")
+            real = Path(BACKEND) / tool_name("krane")
+            krane.write_text(
+                f'#!/bin/sh\n"{real}" "$@" || exit 1\n'
+                '/usr/bin/sed -i "" \'s/length="[0-9]*"/length="20"/g\' native/demo.scml\n'
+            )
+            krane.chmod(0o755)
+            env = None
         failure = self.call(
-            "assets", "anim", "unpack", "old.zip", "--strict", "--out", "blocked", backend=stub, status=1
+            "assets", "anim", "unpack", "old.zip", "--strict", "--out", "blocked", backend=stub,
+            status=1, env=env,
         )
         self.assertEqual(failure["code"], "conversion_loss")
         self.assertIn("short_animation", failure["data"]["conversion"]["not_checked"])

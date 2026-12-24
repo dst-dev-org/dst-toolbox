@@ -9,7 +9,7 @@ from xml.etree import ElementTree as ET
 from ...errors import Problem, limit
 from .. import texture
 from ..atlas.xmlio import xml_reader
-from ..files import flat_name, read_bytes
+from ..files import flat_name, is_link, read_bytes
 from ..symbols.project import MAX_PIXELS
 
 MAX_SCML = 1024 * 1024
@@ -111,7 +111,7 @@ def snapshot_images(root, base, folder, allow_resize):
             for part in rel.split("/"):
                 flat_name(part)
                 target /= part
-                require(not target.is_symlink(), "unsafe_path")
+                require(not is_link(target), "unsafe_path")
             stem = Path(rel).stem
             require(stem.lower() not in paths, "duplicate_image_key")
             limit(len(paths) + 1, 256, "scml_images")
@@ -266,7 +266,7 @@ def prepare_clip(clip, warnings, folders):
 
 
 def snapshot(path, folder, allow_resize=False):
-    require(not path.parent.is_symlink(), "unsafe_path")
+    require(not is_link(path.parent), "unsafe_path")
     name(path.stem)
     root = parse(read_bytes(path, MAX_SCML), "spriter_data")
     check_tree(root)

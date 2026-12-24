@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-TOOLBOX = Path(__file__).resolve().parents[2]
+TOOLBOX = Path(__file__).resolve().parent.parent.parent
 
 def knowledge_root(value=None, config=None):
     if value is None:

@@ -5,10 +5,10 @@ from pathlib import Path
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verify"))
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "verify"))
 import validate_page as page
 
-REPO = Path(__file__).resolve().parents[3]
 VERSION = 1
 
 

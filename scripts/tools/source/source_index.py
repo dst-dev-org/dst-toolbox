@@ -8,10 +8,10 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+if not getattr(sys, "frozen", False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dst_paths import knowledge_root, source_root, catalog_root
 
-REPO = Path(__file__).resolve().parents[3]
 RELATIONS = ('call', 'component', 'event', 'prefab', 'target')
 
 

@@ -3,7 +3,7 @@ import argparse
 import os
 from pathlib import Path
 import sys
-from wiki_data import REPO, build, encode
+from wiki_data import build, encode
 
 
 def main():
