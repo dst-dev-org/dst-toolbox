@@ -9,18 +9,23 @@ Copyright (c) 2026 DST Wiki contributors
 
 | 组件 | 授权 | 在本仓的使用方式 |
 |---|---|---|
-| [`full_moon`](https://github.com/Kampfkarren/full-moon) 3.0.0 | MPL-2.0 | Rust 依赖，未修改。按 MPL-2.0 第 3.3 节可与 GPLv3 系许可组合分发，其源文件仍受 MPL-2.0 约束 |
+| [`full_moon`](https://github.com/Kampfkarren/full-moon) 3.0.0 | MPL-2.0 | Rust 依赖，未修改。另含 full_moon_derive，源码获取方式见下文 |
 | [`lsp-dst`](https://github.com/b1inkie/lsp-dst)（上游） | MIT No Attribution (MIT-0) | 只跟踪 fork 的 commit pin（`scripts/vendor/lsp-dst.json`），不包含完整克隆；LuaCATS 声明与正式 reviews 在该 fork 维护 |
 | PyYAML 6.0.3／jsonschema 4.25.1 | MIT | Python 依赖，未修改 |
 | serde_json／sha2 | MIT OR Apache-2.0 | Rust 依赖，未修改 |
 
 ## 美术 CLI 和本地预览构建
 
-- [Klei ds_mod_tools](https://github.com/kleientertainment/ds_mod_tools/tree/3fe0cad89848c9d0fca8a4139a0491d188497636) 的自有代码按 [MIT](cli/licenses/Klei.txt) 使用。SCML 采样器和补丁修改了驱动、可见性和包围盒处理。Python 端移植了图像区域划分、Build 和动画序列化等逻辑。采样器按[锁文件](cli/native/scml/upstream.lock.json)获取所需文件，第三方部分保留各自声明。
-- [ktools](https://github.com/dstmodders/ktools/tree/8025732bab62eb7f63d3693608a0bd21c1c6216f) 的 [GPL-2.0-or-later 声明](cli/licenses/ktools-NOTICE.txt)及[许可文本](cli/licenses/ktools-LICENSE.txt)随仓保留。对该项目的两份[补丁](cli/scripts/ktech/)按同一许可提供，调整奇数尺寸 mip 与低 Alpha 处理。CLI 通过子进程调用 ktech 和 krane。
-- [原生构建](cli/scripts/ktech/build-macos.sh)使用 ImageMagick 7.1.2-18、libpng 1.6.56、系统 zlib，以及 ktools 自带的 Squish、TCLAP、Boost 和 pugixml。Python 转换使用 Pillow 与 defusedxml，预览打包使用 PyInstaller。版本与摘要见[依赖锁](cli/scripts/package/requirements-macos.txt)。
-- Windows x64 原生构建（[入口](cli/scripts/ktech/build-windows.ps1)）使用同一版本 ImageMagick、libpng 与 ktools，并静态链接 [zlib 1.3.1](cli/scripts/ktech/windows-sources.lock.json)；zlib 的许可文本随 Windows 运行包提供。构建工具 WinLibs MinGW-w64 GCC 15.2.0（UCRT posix-seh）不随包分发。Python wheel 锁见 [requirements-windows.txt](cli/scripts/package/requirements-windows.txt)。
-- Git 只纳管源码、补丁、声明与自制样例。预览包仅供本地验证。[打包脚本](cli/scripts/package/bundle.py)收集可用声明。外发前另核 SCMLpp 等独立来源、Python 与 Pillow 所带组件、静态链接依赖和对应源码交付。
+- [Klei ds_mod_tools](https://github.com/kleientertainment/ds_mod_tools/tree/3fe0cad89848c9d0fca8a4139a0491d188497636) 自有代码按 [MIT](cli/licenses/Klei.txt) 使用。采样器调整了驱动、可见性和包围盒处理，Python 移植了图像划分和动画序列化逻辑。第三方组件另计。包内保留 TinyXML 声明。[锁定的 SCMLpp 源文件](cli/native/scml/upstream.lock.json) 未附独立许可头，外发前须另核来源与许可。
+- CLI 通过子进程运行 [ktools](https://github.com/dstmodders/ktools/tree/8025732bab62eb7f63d3693608a0bd21c1c6216f) 的 ktech 和 krane，保留 [GPL-2.0-or-later 声明](cli/licenses/ktools-NOTICE.txt)、原 GPLv2 正文及 GPLv3 参考文本。DST Wiki contributors 于 2026-12-23 纳入[奇数尺寸 mip 与低 Alpha 补丁](cli/scripts/ktech/)，两份补丁按 ktools 同一许可提供。
+- 原生构建使用 ImageMagick Studio LLC 的 ImageMagick 7.1.2-18（ImageMagick License）、libpng 1.6.56，以及 ktools 所带 Squish、TCLAP、Boost 和 pugixml。保留各自声明。macOS 使用系统 zlib，Windows 静态链接 zlib 1.3.1，另做 ImageMagick 头文件生成和静态库修补。
+- [Windows 构建](cli/scripts/ktech/windows-sources.lock.json) 使用 WinLibs GCC 15.2.0 / MinGW-w64 14.0.0 UCRT。包内不含编译器。静态链接可能带入 libgcc、libstdc++、MinGW-w64 CRT 和 winpthreads 代码。随包保留 GCC Runtime Library Exception 3.1、MinGW-w64 与 winpthreads 声明，外发前仍须核实实际链接对象和适用条件。
+
+## 核对预览包
+
+- `licenses/components.json` 记录目标平台上 Rust 常规与构建依赖的版本、许可、源码链接和归档 SHA-256，包括未修改的 [full_moon](https://crates.io/crates/full_moon/3.0.0) 与 [full_moon_derive](https://crates.io/crates/full_moon_derive/0.11.0)。可按各条 `source` 下载原始 .crate 源码包，核对 `sha256` 后以 tar 解包。MPL-2.0 正文见 `licenses/MPL-2.0.txt`。
+- 同一清单列出许可原文来源及 PyInstaller、Pillow、defusedxml、PyYAML 的 wheel 声明。包内 `licenses/inputs/` 保留锁和补丁，`licenses/fullmoon-dst-Cargo.lock` 保留完整 Rust 锁，`manifest.json` 记录归档与文件摘要。
+- 预览包仅供本地验证。外发前需核查 SCMLpp、Python 和 wheel 所带原生库、工具链和静态链接组件的声明及许可兼容性，同步准备本版完整对应源码与可复现构建脚本。仅有清单、链接和补丁不足以完成该交付。
 
 ## 不受本仓授权覆盖的内容
 

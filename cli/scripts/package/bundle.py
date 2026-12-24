@@ -3,9 +3,9 @@
 import hashlib
 from importlib import metadata
 import json
-import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -100,7 +100,7 @@ _SYSTEM_DLLS = frozenset({
     "dwmapi.dll", "dxgi.dll", "gdi32.dll", "gdiplus.dll", "imm32.dll", "iphlpapi.dll",
     "kernel32.dll", "kernelbase.dll", "mpr.dll", "mscoree.dll", "msimg32.dll",
     "msvcrt.dll", "mswsock.dll", "ncrypt.dll", "netapi32.dll", "ntdll.dll", "ole32.dll",
-    "oleaut32.dll", "opengl32.dll", "psapi.dll", "rpcrt4.dll", "secur32.dll", "sechost.dll",
+    "oleaut32.dll", "opengl32.dll", "propsys.dll", "psapi.dll", "rpcrt4.dll", "secur32.dll", "sechost.dll",
     "setupapi.dll", "shell32.dll", "shlwapi.dll", "ucrtbase.dll", "urlmon.dll", "user32.dll",
     "userenv.dll", "usp10.dll", "uxtheme.dll", "version.dll", "winhttp.dll", "wininet.dll",
     "winmm.dll", "winspool.drv", "wintrust.dll", "ws2_32.dll", "wtsapi32.dll",
@@ -111,13 +111,12 @@ def _is_system_dll(name):
     lowered = name.lower()
     return (
         lowered in _SYSTEM_DLLS
-        or lowered.startswith("api-ms-win-")
-        or lowered.startswith("ext-ms-win-")
+        or re.fullmatch(r"(?:api|ext)-ms-win-[a-z0-9-]+\.dll", lowered) is not None
     )
 
 
-def check_pe(path):
-    """Require an x64 PE backend that imports only Windows/UCRT system DLLs."""
+def check_pe(path, available=frozenset()):
+    """Both normal and delayed imports must resolve to allowed x64 dependencies."""
     try:
         import pefile
     except ImportError:
@@ -147,10 +146,32 @@ def check_pe(path):
                     raise ValueError(f"unreadable import in: {path.name}") from None
             else:
                 dll = str(raw)
-            if not _is_system_dll(dll):
+            if not _is_system_dll(dll) and dll.lower() not in available:
                 raise ValueError(f"unexpected import in {path.name}: {dll}")
     finally:
         pe.close()
+
+
+def check_windows_runtime(root):
+    # The frozen application adds _internal to its DLL search path. Standalone
+    # backend processes must still work without the Python runtime directory.
+    binaries = []
+    libraries = {}
+    for path in root.rglob("*"):
+        suffix = path.suffix.lower()
+        if suffix not in (".exe", ".pyd", ".dll"):
+            continue
+        if is_link(path) or not path.is_file():
+            raise ValueError(f"invalid native file: {path.name}")
+        binaries.append(path)
+        if suffix == ".dll":
+            libraries.setdefault(path.parent, set()).add(path.name.lower())
+    shared = libraries.get(root / "_internal", set())
+    for path in binaries:
+        available = set()
+        if path.parent != root / "backend":
+            available = shared | libraries.get(path.parent, set())
+        check_pe(path, available)
 
 
 def check_native(root, extra_paths=()):
@@ -161,7 +182,7 @@ def check_native(root, extra_paths=()):
             path = root / "backend" / binary_name(tool)
             if not path.is_file() or is_link(path):
                 raise ValueError(f"missing backend: {path.name}")
-            check_pe(path)
+        check_windows_runtime(root)
         return
     # macOS: validate the final, signed Mach-O files, including indirect Pillow libraries.
     for path in root.rglob("*"):
@@ -181,56 +202,25 @@ def check_native(root, extra_paths=()):
             raise ValueError(f"unexpected dependency: {path.name} -> {dep}")
 
 
-def _package_license(package):
-    dist = metadata.distribution(package)
-    candidates = []
-    for entry in dist.files or ():
-        normalized = str(entry).replace("\\", "/")
-        basename = normalized.rsplit("/", 1)[-1].upper()
-        if basename in ("LICENSE", "LICENSE.TXT", "LICENSE.MD", "COPYING", "COPYING.TXT"):
-            candidates.append((normalized, entry))
-    if not candidates:
-        raise FileNotFoundError(f"license file missing for {package}")
-    candidates.sort(key=lambda item: (
-        0 if "/licenses/" in item[0].lower() else 1,
-        len(item[0]),
-        item[0].lower(),
-    ))
-    located = Path(dist.locate_file(candidates[0][1]))
-    if not located.is_file():
-        located = Path(os.fspath(located).replace("/", os.sep))
-    if not located.is_file():
-        raise FileNotFoundError(f"license file missing for {package}: {candidates[0][0]}")
-    return located
-
-
 def notices(run, dest):
+    import package_notices
+
     dest.mkdir()
     src = run / "src"
-    seen = {}
-
-    def copy_unique(source, name):
-        data = source.read_bytes()
-        key = hashlib.sha256(data).hexdigest()
-        if key in seen:
-            return
-        seen[key] = name
-        (dest / name).write_bytes(data)
-
     for name in ("LICENSE", "NOTICE"):
-        copy_unique(CLI_ROOT.parent / name, f"dst-toolbox-{name}.txt")
+        shutil.copyfile(CLI_ROOT.parent / name, dest / f"dst-toolbox-{name}.txt")
     for name in (
         "ImageMagick/LICENSE", "ImageMagick/NOTICE", "libpng/LICENSE",
         "ktools/LICENSE.txt", "ktools/NOTICE.txt", "ktools/lib/boost/LICENSE_1_0.txt",
         "ktools/lib/squish/LICENSE.txt", "ktools/lib/tclap/LICENSE.txt",
         "ktools/lib/pugixml/LICENSE.md",
     ):
-        copy_unique(src / name, name.replace("/", "-"))
+        shutil.copyfile(src / name, dest / name.replace("/", "-"))
     if (src / "zlib/LICENSE").is_file():
-        copy_unique(src / "zlib/LICENSE", "zlib-LICENSE")
+        shutil.copyfile(src / "zlib/LICENSE", dest / "zlib-LICENSE")
     elif WINDOWS:
         raise FileNotFoundError(f"missing zlib license: {src / 'zlib/LICENSE'}")
-    copy_unique(run / "sampler/upstream/LICENSE", "Klei.txt")
+    shutil.copyfile(run / "sampler/upstream/LICENSE", dest / "Klei.txt")
     tiny = (run / "sampler/upstream/src/app/scml/tinyxml.h").read_bytes()
     (dest / "TinyXML.txt").write_bytes(tiny[:tiny.index(b"*/") + 2])
     python_licenses = [
@@ -241,10 +231,8 @@ def notices(run, dest):
     python_license = next((path for path in python_licenses if path.is_file()), None)
     if python_license is None:
         raise FileNotFoundError("Python license file not found")
-    copy_unique(python_license, "Python.txt")
-    copy_unique(SCRIPTS / "fullmoon-dst/Cargo.lock", "fullmoon-dst-Cargo.lock")
-    for package in ("pyinstaller", "pillow", "defusedxml", "pyyaml"):
-        copy_unique(_package_license(package), f"{package}.txt")
+    shutil.copyfile(python_license, dest / "Python.txt")
+    package_notices.collect(dest, WINDOWS)
 
 
 def freeze(run, output):
@@ -303,6 +291,7 @@ def freeze(run, output):
         "packages": {d.name: d.version for d in metadata.distributions()},
         "native_sources": {f.name: digest(f) for f in source_archives},
         "sampler": json.loads((SAMPLER / "upstream.lock.json").read_text())["commit"],
+        "components": "licenses/components.json",
         "files": files, "links": links,
     }
     (root / "manifest.json").write_text(
