@@ -10,7 +10,7 @@ from ...errors import Problem, limit
 from .. import texture
 from ..files import publish, staging
 from . import sources
-from .render import canvas_box, compose
+from .render import canvas_box, compose, visible_items
 
 
 def tracks(scene):
@@ -25,7 +25,7 @@ def tracks(scene):
 
 def union_canvas(pair, scenes):
     boxes = [canvas_box(track, scene.index) for track, scene in zip(pair, scenes)
-             if track and any(f["elements"] for f in track["frames"])]
+             if track and any(visible_items(track))]
     if not boxes:
         return 0, 0, (1, 1)
     left = min(x for x, _, _ in boxes)
@@ -70,6 +70,7 @@ def compare(scenes, folder):
     report = {"kind": "diff", "equal": not members, "changed_members": members,
               "anim_preserved": "anim.bin" not in members, "compared_frames": 0,
               "changed_pixels": 0, "first_difference": None, "tracks": []}
+    maxima = report["max_abs_delta"] = {"matrix": 0, "bounds": 0}
     total = 0
     for t, key in enumerate(keys):
         pair = left.get(key), right.get(key)
@@ -90,8 +91,17 @@ def compare(scenes, folder):
                  "fps": [action["fps"] if action else None for action in pair],
                  "origin_px": [-canvas[0], -canvas[1]], "differences": []}
         report["tracks"].append(entry)
+        if not count and changes and report["first_difference"] is None:
+            report["first_difference"] = {"track": t, "frame": None, "changes": changes, "changed_pixels": 0}
         for n, items in enumerate(zip_longest(*frames)):
             changed = fields(*items)
+            first, second = items
+            if first and second:
+                if "bounds" in changed:
+                    maxima["bounds"] = max(maxima["bounds"], max_delta(first["bounds"], second["bounds"]))
+                if "matrix" in changed:
+                    for x, y in zip(first["elements"], second["elements"]):
+                        maxima["matrix"] = max(maxima["matrix"], max_delta(x["matrix"], y["matrix"]))
             one, two = [compose(frame["elements"] if frame else [], scene, canvas)
                         for scene, frame in zip(scenes, items)]
             delta = pixel_delta(one, two)
@@ -113,7 +123,15 @@ def compare(scenes, folder):
             entry["differences"].append(detail)
             if report["first_difference"] is None:
                 report["first_difference"] = {"track": t, **detail}
+    if old.anim["names"] != new.anim["names"]:
+        report["names_changed"] = True
+        if report["first_difference"] is None:
+            report["first_difference"] = {"track": None, "frame": None, "changes": ["names"], "changed_pixels": 0}
     return report
+
+
+def max_delta(left, right):
+    return max(abs(a - b) for a, b in zip(left, right))
 
 
 def run(options, binary):

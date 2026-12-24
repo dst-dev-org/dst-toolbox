@@ -13,6 +13,8 @@ from .paths import member_key
 
 MIB = 1024 * 1024
 MAX_INPUT = 64 * MIB
+# DEFLATE can repeat 258 bytes with two one-bit codes (1032:1) on near-empty pages.
+MAX_DEFLATE_RATIO = 1032
 
 
 def check_directory(raw):
@@ -68,7 +70,7 @@ def check_members(items, directory_start):
         expanded += info.file_size
         limit(info.file_size, MAX_INPUT, "member_bytes")
         limit(expanded, 128 * MIB, "expanded_bytes")
-        limit(info.file_size, max(1024, info.compress_size * 1024), "compression_ratio")
+        limit(info.file_size, max(1024, info.compress_size * MAX_DEFLATE_RATIO), "compression_ratio")
 
 
 def members(raw):
@@ -104,5 +106,4 @@ def write_zip(path, payloads):
         for name, raw in sorted(payloads.items()):
             entry = zipfile.ZipInfo(name)  # fixed timestamp
             entry.external_attr = 0o100644 << 16
-            # Solid RGBA pages can exceed the input expansion limit at level 6.
             output.writestr(entry, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)

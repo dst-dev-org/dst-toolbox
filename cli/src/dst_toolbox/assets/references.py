@@ -7,6 +7,7 @@ from pathlib import Path
 from ..errors import Problem, limit
 from .catalog import files, inventory, key
 from .files import read_bytes
+from .json_fields import unique_fields
 from .paths import member_key
 
 
@@ -34,13 +35,6 @@ class Source:
     def summary(self):
         return {"source": self.origin, "paths": len(self.paths), "builds": len(self.builds),
                 "banks": len(self.banks), "atlases": len(self.atlases), "hits": self.hits}
-
-
-def unique_fields(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError
-    return result
 
 
 def valid_name(name):

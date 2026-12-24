@@ -162,6 +162,8 @@ def pack(options, binary):
         )
         warnings.extend(job.warnings)
         bbox = bounds.compare(job.anim, job.original, data["build"])
+        if bbox.get("preexisting_outside"):
+            warnings.append("bbox_preexisting")
         if bbox.get("changed_frames"):
             if options.strict:
                 raise Problem("bbox_changed", "新几何超出原包围盒或中心偏移", bbox=bbox)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..errors import Problem, limit
 from . import archive
-from .atlas.manifest import unique_fields
+from .json_fields import unique_fields
 from .files import publish, read_bytes, staging
 from .inspection import read_binary, read_zip
 from .validation import validate
@@ -53,6 +53,7 @@ class Encoder:
     def anim(self, doc):
         fields(doc, "kind version names animations")
         tracks = array(doc["animations"])
+        limit(len(tracks), 8192, "animations")
         elements = events = count = 0
         for action in tracks:
             fields(action, "name bank_id facing fps frames")
@@ -79,10 +80,13 @@ class Encoder:
     def build(self, doc):
         fields(doc, "kind version names name pages symbols vertices")
         symbols = array(doc["symbols"])
+        limit(len(symbols), 32768, "symbols")
+        limit(len(array(doc["pages"])), 512, "pages")
         count = 0
         for symbol in symbols:
             fields(symbol, "id frames")
             count += len(array(symbol["frames"]))
+        limit(count, 100000, "build_frames")
         self.write("II", len(symbols), count)
         self.string(doc["name"])
         self.write("I", len(array(doc["pages"])))
@@ -115,7 +119,8 @@ def encode(doc):
         else:
             writer.build(doc)
         if doc["names"] is not None:
-            writer.write("I", len(array(doc["names"])))
+            limit(len(array(doc["names"])), 65536, "names")
+            writer.write("I", len(doc["names"]))
             for item in doc["names"]:
                 fields(item, "id name")
                 writer.write("I", item["id"])
@@ -159,6 +164,7 @@ def checked_zip(path, parts, warnings):
         warnings.append("missing_build")
     else:
         validate(data, warnings)
+    return data
 
 
 def convert(options):

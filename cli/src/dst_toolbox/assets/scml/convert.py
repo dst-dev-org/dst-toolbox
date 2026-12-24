@@ -19,7 +19,8 @@ def pack(options, binary):
     target = zip_target(options.out)
     with staging(target) as stage:
         build, entries, raw, anim, notes = sample(
-            Path(options.file), stage, binary, options.timeout, allow_resize=options.allow_resize
+            Path(options.file), stage, binary, options.timeout, allow_resize=options.allow_resize,
+            build_name=options.build_name
         )
         output, result, warnings, _data = write_checked(stage, binary, options, build, entries, raw)
         result.update(

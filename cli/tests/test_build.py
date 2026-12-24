@@ -102,6 +102,21 @@ class Build(ConversionCase):
         self.assertEqual(obj["data"]["build"]["symbols"][0]["id"], BLADE)
         self.assertIn("unresolved_names", obj["warnings"])
 
+    def test_existing_overflow_and_rounded_pivot(self):
+        parts = sample()
+        parts["anim.bin"] = anim()
+        self.unpack(parts)
+        result = self.pack("unchanged.zip", "--strict")
+        self.assertIn("bbox_preexisting", result["warnings"])
+        self.assertEqual(result["data"]["bbox"]["changed_frames"], 0)
+        doc = self.edit()
+        doc["symbols"][0]["frames"][0]["pivot_px"] = [65536.0032, -131072]
+        (self.cwd / "edit/build.json").write_text(json.dumps(doc))
+        result = self.pack("moved.zip")
+        self.assertIn("pivot_rounded", result["warnings"])
+        self.assertIn("bbox_changed", result["warnings"])
+        self.call("assets", "build", "unpack", "moved.zip", "--out", "again")
+
     def test_strict_pivot_and_resize(self):
         from PIL import Image
 

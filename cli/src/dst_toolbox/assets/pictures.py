@@ -31,7 +31,7 @@ def render(options):
         image = texture.png_image(read_bytes(Path(options.file)))
         original = image.size
         if options.trim:
-            box = image.getbbox()
+            box = image.getchannel("A").getbbox()
             if not box:
                 raise Problem("empty_image", "没有可裁切的可见像素")
             image = image.crop(box)

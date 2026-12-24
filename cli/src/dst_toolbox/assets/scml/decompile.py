@@ -103,7 +103,7 @@ def align_40fps(clip, keys, count):
         return
     times = {}
     for i, key in enumerate(keys):
-        time = key.get("time", "")
+        time = key.get("time", "0" if i == 0 else "")
         if not time.isdecimal() or len(time) > 8 or abs(int(time) - 25 * i) > 1:
             return
         times[time] = str(i * 25)

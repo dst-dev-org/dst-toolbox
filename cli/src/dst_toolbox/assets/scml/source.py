@@ -201,6 +201,9 @@ def prepare_clip(clip, warnings, folders):
         warnings.add("partial_tick")
     if clip.get("name", "").startswith("BUILD"):
         warnings.add("build_duration_rule")
+    for meta in clip.findall("meta"):
+        if not (meta.attrib or len(meta) or (meta.text or "").strip()):
+            clip.remove(meta)
     if any(child.tag not in ("mainline", "timeline") for child in clip):
         raise Problem("unsupported_track", "暂不支持事件、声音或元数据轨道", status=2)
     require(len(clip.findall("mainline")) == 1)
@@ -265,9 +268,8 @@ def prepare_clip(clip, warnings, folders):
     return length, layout, set(layers)
 
 
-def snapshot(path, folder, allow_resize=False):
+def snapshot(path, folder, stem, allow_resize=False):
     require(not is_link(path.parent), "unsafe_path")
-    name(path.stem)
     root = parse(read_bytes(path, MAX_SCML), "spriter_data")
     check_tree(root)
     images, paths, resized = snapshot_images(root, path.parent, folder, allow_resize)
@@ -296,5 +298,5 @@ def snapshot(path, folder, allow_resize=False):
     require(clips, "missing_animation")
     xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     limit(len(xml), MAX_SCML, "scml_bytes")
-    (folder / (path.stem + ".scml")).write_bytes(xml)
+    (folder / (stem + ".scml")).write_bytes(xml)
     return clips, images, paths, warnings

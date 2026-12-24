@@ -141,6 +141,7 @@ def parser():
         conversion_options(cmd, op)
         cmd.add_argument("--uv-policy", choices=("auto", *xmlio.OFFSETS), default="auto")
         if op == "pack":
+            cmd.add_argument("--isolate-mips", action="store_true", help="按 8 像素对齐，隔离第一层 mip 的 DXT 色块")
             cmd.add_argument("--name", required=True, help="不含扩展名的图集名")
     build = sub.add_parser("build", help="拆出 Symbol 帧或重建 Build，保留原动作")
     ops = build.add_subparsers(dest="operation", required=True)
@@ -165,6 +166,7 @@ def parser():
     workflows.edit_command(ops)
     pack = ops.add_parser("pack", help="JSON 或 SCML → 新 ZIP")
     conversion_options(pack, "pack")
+    pack.add_argument("--build-name", help="指定 SCML 编译后的 ASCII Build 名，默认取文件名")
     pack.add_argument("--allow-resize", action="store_true", help="SCML 使用 PNG 实际尺寸，保留像素枢轴")
     unpack = ops.add_parser("unpack", help="ZIP → SCML、PNG 和转换报告")
     conversion_options(unpack, "unpack")
@@ -241,7 +243,7 @@ def execute(args, report):
             "scml_pack": ["Pillow", "ktech", "defusedxml", "klei-scml-stage"],
             "dependencies": deps,
             "xml_inspect": ["defusedxml"],
-            "formats": ["ZIP", "SCML", "ANIM v4", "BILD v6", "KTEX 2D DXT5/RGBA",
+            "formats": ["ZIP", "SCML", "ANIM v4", "BILD v6", "KTEX 2D DXT5/RGBA", "KTEX 2D DXT1/DXT3 (read only)",
                         "PNG", "GIF", "Atlas XML", "JSON"],
         }, []
     if sys.version_info < MIN_PYTHON:
@@ -350,8 +352,8 @@ def execute(args, report):
             if args.operation == "unpack" or args.file.lower().endswith(".scml"):
                 from .assets.scml import convert as converter
             else:
-                if args.allow_resize:
-                    raise Problem("invalid_arguments", "--allow-resize 仅适用于 SCML 动画输入", status=2)
+                if args.allow_resize or args.build_name is not None:
+                    raise Problem("invalid_arguments", "--build-name 和 --allow-resize 仅适用于 SCML 动画输入", status=2)
                 from .assets.animation import convert as converter
         else:
             from .assets.symbols import convert as converter

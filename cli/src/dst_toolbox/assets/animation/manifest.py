@@ -2,17 +2,16 @@
 
 import json
 import re
-import struct
 from dataclasses import dataclass
 
 from ...errors import Problem, limit
 from .. import texture
 from ..anim import DIRECTIONS
-from ..atlas.manifest import unique_fields
+from ..json_fields import unique_fields
 from ..files import flat_name, is_link, read_bytes
 from ..reader import strhash
 from ..symbols import project
-from ..symbols.mesh import EPSILON
+from ..symbols.pivot import centers, valid_pivot
 
 FACINGS = {name: 1 << i for i, name in enumerate(DIRECTIONS)}
 FACINGS.update({"side": 5, "upside": 48, "downside": 192, "45s": 240, "90s": 15})
@@ -60,7 +59,7 @@ def read_image(source, folder, images):
     normalized = flat_name(path)
     if not normalized.endswith(".png"):
         raise Problem("invalid_png", "图片文件名应以 .png 结尾")
-    if not project.valid_pivot(source["pivot_px"]):
+    if not valid_pivot(source["pivot_px"]):
         raise Problem("invalid_pivot", "pivot_px 需要两个有效像素坐标")
     if normalized not in images:
         images[normalized] = (path, texture.png_image(read_bytes(folder / path)))
@@ -70,23 +69,12 @@ def read_image(source, folder, images):
     return image
 
 
-def axis_center(length, pivot):
-    """Round once at the coarsest float32 spacing shared by the center and all vertices."""
-    center = length / 2 - pivot
-    edge = length if center > 0 else 0
-    distance = edge - pivot
-    if abs(distance) < 2**14:
-        return center  # float32 rounding is below the mesh tolerance here
-    (stored,) = struct.unpack("<f", struct.pack("<f", distance))
-    return stored + (length / 2 - edge)
-
-
 def read_symbols(doc, folder):
     build = {"name": identifier(doc["build"], "build"), "symbols": [], "names": {}}
     entries = {}
     images = {}
     pixels = 0
-    rounded = False
+    warnings = []
     for i, symbol in enumerate(items(doc["symbols"], "symbols")):
         fields(symbol, {"name", "frames"})
         name = identifier(symbol["name"], "symbol")
@@ -108,13 +96,11 @@ def read_symbols(doc, folder):
                 exc.context.update(symbol=i, frame=n)
                 raise
             px, py = source["pivot_px"]
-            x, y = axis_center(w, px), axis_center(h, py)
-            if max(abs(w / 2 - x - px), abs(h / 2 - y - py)) > EPSILON:
-                rounded = True
+            x, y = centers(w, h, px, py, warnings)
             frames.append({"framenum": n, "duration": 1, "w": w, "h": h, "x": x, "y": y})
             entries[key, n] = {"name": f"s{key:08x}_f{n}.png", "image": image}
         build["symbols"].append({"name": name, "id": key, "frames": frames})
-    return build, entries, ["pivot_rounded"] if rounded else []
+    return build, entries, warnings
 
 
 def expand_frames(steps, symbols, previous_ticks):

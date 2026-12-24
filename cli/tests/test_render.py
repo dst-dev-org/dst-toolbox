@@ -85,10 +85,42 @@ class Render(ConversionCase):
 
     def test_blank_frame_requires_a_nonzero_canvas(self):
         self.package([[], [((1, 0, 0, 0, 0, 0), 0)]])
-        self.assertEqual(self.preview(status=2)["code"], "singular_transform")
+        self.assertEqual(self.preview()["data"]["width"], 1)
+        (self.cwd / "frame.png").unlink()
         self.package([[]])
         self.assertEqual(self.preview(status=2)["code"], "empty_animation")
         self.assertFalse((self.cwd / "frame.png").exists())
+
+    def test_explicit_zero_columns_only(self):
+        visible = (IDENTITY, 0)
+        for i, linear in enumerate(((0, 0, -2, 3), (4, -1, 0, 0), (0, 0, 0, 0))):
+            hidden = ((*linear, 100000, 100000), 1)
+            self.package([[visible, hidden], [hidden]])
+            report = self.preview(out=f"shown{i}.png")
+            self.assertIn("zero_scale_layer", report["warnings"])
+            self.assertEqual((report["data"]["width"], report["data"]["height"]), (3, 2))
+            self.call("assets", "anim", "edit", "a.zip", "--animation", "idle", "--translate",
+                      "2", "0", "--out", f"edit{i}.zip")
+            frames = self.call("assets", "inspect", f"edit{i}.zip", "--details")["data"]["anim"]["animations"][0]["frames"]
+            self.assertEqual(frames[0]["bounds"], [3.5, 1, 4, 3])
+            self.assertEqual(frames[1]["bounds"], [0, 0, 0, 0])
+            self.assertEqual(len(frames[0]["elements"]), 2)
+            (self.cwd / "a.zip").rename(self.cwd / f"mixed{i}.zip")
+            self.package([[visible], []])
+            diff = self.call("assets", "anim", "diff", f"mixed{i}.zip", "a.zip", "--out", f"delta{i}")["data"]
+            self.assertEqual(diff["changed_pixels"], 0)
+            self.assertFalse(diff["equal"])
+
+    def test_overlay_inclusive_last_pixel(self):
+        from PIL import Image
+
+        self.package([[(IDENTITY, 0)]])
+        data = self.call("assets", "anim", "render", "a.zip", "--bank", "hero", "--animation",
+                         "idle", "--facing", "down", "--frame", "0", "--show-bounds", "--out", "box.png")["data"]
+        x, y = data["origin_px"]
+        with Image.open(self.cwd / "box.png") as image:
+            self.assertEqual(image.getpixel((x + 2, y + 1))[:3], (54, 243, 193))
+            self.assertEqual(image.getpixel((x + 3, y + 1))[3], 0)
 
     def test_quarter_turn_around_external_origin(self):
         from PIL import Image
@@ -122,7 +154,9 @@ class Render(ConversionCase):
         self.assertFalse((self.cwd / "bad.gif").exists())
 
     def test_unsupported_geometry_does_not_publish(self):
-        for matrix, code in [((1, 0, 0, 0, 0, 0), "singular_transform"),
+        for matrix, code in [((1, 2, 2, 4, 0, 0), "singular_transform"),
+                             ((1, 0, 0, 1e-12, 0, 0), "singular_transform"),
+                             ((1, 0, 1, 0, 0, 0), "singular_transform"),
                              ((1e6, 0, 0, 1, 0, 0), "limit_exceeded")]:
             self.package([[(matrix, 0)]])
             self.assertEqual(self.preview(status=2)["code"], code)

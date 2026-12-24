@@ -9,7 +9,7 @@ from ..animation.manifest import FACINGS
 from ..animation.writer import encode_tracks, register
 from ..files import is_link, read_bytes
 from ..inspection import read_binary
-from ..symbols import bounds
+from ..symbols import bounds, pivot
 from ..validation import FrameIndex, check_references
 from .source import name, number, parse, require, snapshot
 
@@ -30,7 +30,7 @@ def values(node, attrs):
     return result
 
 
-def build_xml(root, stem, images):
+def build_xml(root, stem, images, warnings):
     require(root.get("name") == stem + ".scml", "build_name_mismatch")
     build = {"name": stem, "symbols": [], "names": {}}
     entries = {}
@@ -45,6 +45,11 @@ def build_xml(root, stem, images):
             w, h = number(item, "w"), number(item, "h")
             require(images[image].size == (w, h), "size_mismatch")
             x, y = values(item, ("x", "y"))
+            px, py = w / 2 - x, h / 2 - y
+            require(pivot.valid_pivot([px, py]), "invalid_pivot")
+            notes = []
+            x, y = pivot.centers(w, h, px, py, notes)
+            warnings.update(notes)
             frames.append(
                 {"framenum": n, "duration": number(item, "duration"), "x": x, "y": y, "w": w, "h": h}
             )
@@ -108,7 +113,8 @@ def animation_xml(root, clips, build):
             while cursor + 1 < len(layout) and layout[cursor + 1][0] <= i * 25:
                 cursor += 1
             elements = elements_at(frame, layout[cursor][1], aliases, names)
-            box = bounds.padded(bounds.extent(elements, index)) if elements else [0, 0, 0, 0]
+            visible = list(filter(bounds.visible, elements))
+            box = bounds.padded(bounds.extent(visible, index)) if visible else [0, 0, 0, 0]
             frames.append({"bounds": box, "elements": elements})
         require(len(frames) == length // 25, "timing_mismatch")
         tracks.append({"name": action, "facing": mask, "bank_id": bank_id, "fps": 40, "frames": frames})
@@ -116,16 +122,17 @@ def animation_xml(root, clips, build):
     return encode_tracks(tracks, names)
 
 
-def sample(path, stage, binary, timeout, *, allow_resize=False):
+def sample(path, stage, binary, timeout, *, allow_resize=False, build_name=None):
     tool = backend.resolve(binary.parent, "klei-scml-stage")
     source, out = stage / "source", stage / "sampled"
     source.mkdir()
     out.mkdir()
-    clips, images, paths, warnings = snapshot(path, source, allow_resize)
+    stem = name(path.stem if build_name is None else build_name)
+    clips, images, paths, warnings = snapshot(path, source, stem, allow_resize)
     status = backend.invoke(
         tool,
         stage,
-        ["--input", str(Path("source") / (path.stem + ".scml")), "--stage", "sampled"],
+        ["--input", str(Path("source") / (stem + ".scml")), "--stage", "sampled"],
         timeout,
     )
     if status:
@@ -144,7 +151,7 @@ def sample(path, stage, binary, timeout, *, allow_resize=False):
     except UnicodeError:
         raise Problem("invalid_sample", "图片清单编码错误") from None
     require(len(listed) == len(paths) and set(listed) == paths, "image_mismatch")
-    build, entries = build_xml(parse(read_bytes(out / "build.xml"), "Build"), path.stem, images)
+    build, entries = build_xml(parse(read_bytes(out / "build.xml"), "Build"), stem, images, warnings)
     raw = animation_xml(parse(read_bytes(out / "animation.xml"), "Anims"), clips, build)
     _, anim = read_binary(raw, True, [], "anim")
     check_references(anim, build)

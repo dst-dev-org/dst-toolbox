@@ -68,6 +68,18 @@ class Scml(ConversionCase):
         with ZipFile(self.cwd / "a.zip") as z:
             return {n: z.read(n) for n in z.namelist()}
 
+    def test_explicit_build_name_and_empty_meta(self):
+        ET.SubElement(self.clip, "meta")
+        source = self.path.with_name("中文动作.scml")
+        self.tree.write(source)
+        args = ("assets", "anim", "pack", source, "--build-name", "test_alias")
+        self.call(*args, "--out", "a.zip")
+        self.assertEqual(self.details()["build"]["name"], "test_alias")
+        ET.SubElement(self.clip.find("meta"), "tagline")
+        self.tree.write(source)
+        self.assertEqual(self.call(*args, "--out", "bad.zip", status=2)["code"], "unsupported_track")
+        self.assertFalse((self.cwd / "bad.zip").exists())
+
     def test_multilayer_roundtrip(self):
         self.pack()
         before = self.details()

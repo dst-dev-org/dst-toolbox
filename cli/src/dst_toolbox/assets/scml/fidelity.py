@@ -44,7 +44,7 @@ class Comparison:
         for k, f in frames(old["symbols"]):
             key = k, f["framenum"]
             where = {"symbol_id": k, "build_frame": key[1]}
-            other = current.get(key)
+            other = current.pop(key, None)
             if not other or other["duration"] != f["duration"]:
                 self.loss("frame_interval", **where)
             if not other:
@@ -57,9 +57,16 @@ class Comparison:
                 if code:
                     self.loss(code, **where)
 
+        if current:
+            key, n = next(iter(current))
+            self.loss("frame_interval", symbol_id=key, build_frame=n)
+
     def compare_anim(self, old, new):
         def index(anim):
-            return {(a["bank_id"], a["name"], a["facing"]): a for a in anim["animations"]}
+            tracks = {(a["bank_id"], a["name"], a["facing"]): a for a in anim["animations"]}
+            if len(tracks) != len(anim["animations"]):
+                self.loss("duplicate_animation")
+            return tracks
 
         before, after = index(old), index(new)
         if before.keys() != after.keys():

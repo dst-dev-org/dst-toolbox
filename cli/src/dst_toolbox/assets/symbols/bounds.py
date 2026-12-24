@@ -7,6 +7,13 @@ from ..validation import FrameIndex
 TOLERANCE = 1.0  # integer extent rounding and float32 matrix noise, in pixels
 
 
+def visible(item):
+    # Only an exactly zero column encodes a collapsed axis. Keep other singular
+    # matrices for the renderer to reject rather than silently dropping layers.
+    a, b, c, d, _, _ = item["matrix"]
+    return (a != 0 or b != 0) and (c != 0 or d != 0)
+
+
 def edges(elements, index):
     points = []
     for item in elements:
@@ -43,9 +50,15 @@ def padded(box):
     return [x, y, (ceil(w) * 11 + 9) // 10, (ceil(h) * 11 + 9) // 10]
 
 
+def overflow(box, stored):
+    """Positive excess on each side, so an old overflow cannot mask a new one."""
+    return [max(0, sign * (box[i] - stored[i]) + (box[i + 2] - stored[i + 2]) / 2)
+            for i in (0, 1) for sign in (-1, 1)]
+
+
 def outside(box, stored):
     # Test actual coverage. Old tools sometimes used a different padding rule.
-    return any(abs(box[i] - stored[i]) + box[i + 2] / 2 > stored[i + 2] / 2 + TOLERANCE for i in (0, 1))
+    return max(overflow(box, stored)) > TOLERANCE
 
 
 def compare(anim, original, rebuilt):
@@ -57,23 +70,30 @@ def compare(anim, original, rebuilt):
         "checked_frames": 0,
         "empty_frames": 0,
         "preexisting_outside": 0,
+        "new_outside": 0,
+        "worsened_outside": 0,
         "changed_frames": 0,
         "padded_outside": 0,
         "examples": [],
     }
     for a, action in enumerate(anim["animations"]):
         for f, frame in enumerate(action["frames"]):
-            if not frame["elements"]:
+            elements = list(filter(visible, frame["elements"]))
+            if not elements:
                 result["empty_frames"] += 1
                 continue
             result["checked_frames"] += 1
-            old, new = (extent(frame["elements"], index) for index in (before, after))
+            old, new = (extent(elements, index) for index in (before, after))
             stored = frame["bounds"]
             result["preexisting_outside"] += int(outside(old, stored))
             result["padded_outside"] += int(outside(padded(new), stored))
             shift = max(abs(old[i] - new[i]) for i in (0, 1))
-            element_shift, element = largest_shift(frame["elements"], before, after)
-            if outside(new, stored) or max(shift, element_shift) > TOLERANCE:
+            element_shift, element = largest_shift(elements, before, after)
+            excess = zip(overflow(old, stored), overflow(new, stored))
+            worse = any(b > TOLERANCE and (a <= TOLERANCE or b - a > TOLERANCE) for a, b in excess)
+            if worse:
+                result["worsened_outside" if outside(old, stored) else "new_outside"] += 1
+            if worse or max(shift, element_shift) > TOLERANCE:
                 result["changed_frames"] += 1
                 if len(result["examples"]) < 5:
                     result["examples"].append(

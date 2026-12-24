@@ -7,7 +7,8 @@ from ...errors import Problem
 from .. import records
 from ..anim import DIRECTIONS
 from ..files import publish, staging
-from ..symbols import bounds
+from ..symbols import bounds, mesh
+from ..symbols.pivot import centers, valid_pivot
 from ..symbols.edit import load
 from ..validation import FrameIndex
 
@@ -26,33 +27,50 @@ def number(value):
     return result
 
 
-def change_pivot(build, args):
+def change_pivot(build, args, warnings):
     name, x, y = args
     x, y = number(x), number(y)
+    if not valid_pivot([x, y]):
+        invalid("枢轴坐标绝对值不能超过 131072 像素")
     ids = [n["id"] for n in build["names"] or [] if n["name"] == name]
     symbols = [s for s in build["symbols"] if s["id"] in ids]
     if len(symbols) != 1 or not symbols[0]["frames"]:
         invalid("无法唯一确定带帧的 Symbol")
     selected = symbols[0]
-    # Mesh coordinates and frame centers share the same origin. A shared vertex
-    # range cannot be translated in place without affecting another frame.
-    taken = set()
-    for symbol in build["symbols"]:
-        for frame in symbol["frames"]:
-            start = frame["vertex_start"]
-            vertices = range(start, start + frame["vertex_count"])
-            if not taken.isdisjoint(vertices):
-                invalid("枢轴编辑不支持帧之间共享顶点")
-            taken.update(vertices)
-            if symbol is not selected:
-                continue
-            cx, cy = frame["w"] / 2 - x, frame["h"] / 2 - y
-            dx, dy = cx - frame["x"], cy - frame["y"]
-            for i in vertices:
-                u, v, *tail = build["vertices"][i]
-                build["vertices"][i] = [u + dx, v + dy, *tail]
-            frame.update(x=cx, y=cy)
+    # Only overlap involving the edited symbol forbids translation.
+    spans = sorted((f["vertex_start"], f["vertex_start"] + f["vertex_count"], symbol is selected)
+                   for symbol in build["symbols"] for f in symbol["frames"] if f["vertex_count"])
+    max_end = selected_end = 0
+    for start, end, touched in spans:
+        if start < (max_end if touched else selected_end):
+            invalid("枢轴编辑不支持帧之间共享顶点")
+        max_end = max(max_end, end)
+        if touched:
+            selected_end = end
+    for frame in selected["frames"]:
+        w, h = frame["w"], frame["h"]
+        if not w.is_integer() or not h.is_integer() or min(w, h) <= 0 or max(w, h) > 2048:
+            mesh.unsupported("invalid_canvas")
+        cx, cy = centers(w, h, x, y, warnings)
+        start = frame["vertex_start"]
+        for i in range(start, start + frame["vertex_count"]):
+            u, v, *tail = build["vertices"][i]
+            px = mesh.pixel(u - (frame["x"] - w / 2))
+            py = mesh.pixel(v - (frame["y"] - h / 2))
+            build["vertices"][i] = [cx - w / 2 + px, cy - h / 2 + py, *tail]
+        frame.update(x=cx, y=cy)
     return selected["id"]
+
+
+def verify_pivot(data, pivot):
+    """Check actual float32 geometry read back from the staged archive."""
+    build = data["build"]
+    pages = [data["textures"][name]["mips"][0] for name in build["pages"]]
+    sizes = [(page["width"], page["height"]) for page in pages]
+    for symbol in build["symbols"]:
+        if symbol["id"] == pivot:
+            for frame in symbol["frames"]:
+                mesh.rectangles(frame, build["vertices"], sizes)
 
 
 def choose(doc, options):
@@ -69,8 +87,8 @@ def choose(doc, options):
         name = options.rename
         if not name.strip() or not name.isprintable():
             invalid("新动作名不能为空或含控制字符")
-        if any(a is not track and a["bank_id"] == track["bank_id"] and a["name"] == name
-               and a["facing"] & track["facing"] for a in doc["animations"]):
+        if any(a is not track and a["bank_id"] == track["bank_id"] and a["name"].casefold() == name.casefold()
+               and (a["facing"] == track["facing"] or a["facing"] & track["facing"]) for a in doc["animations"]):
             invalid("新名称与现有动作方向冲突")
         track["name"] = name
     if options.fps is not None:
@@ -114,7 +132,8 @@ def update_tracks(doc, build, options, pivot):
                                        scale * x + dx, scale * y + dy]
                     affected = True
             if affected:
-                frame["bounds"] = bounds.padded(bounds.extent(items, index)) if items else [0] * 4
+                visible = list(filter(bounds.visible, items))
+                frame["bounds"] = bounds.padded(bounds.extent(visible, index)) if visible else [0] * 4
                 count += 1
     return count
 
@@ -129,7 +148,7 @@ def run(options):
         pivot = None
         if options.pivot:
             build = records.decode(parts["build.bin"], "build", warnings)
-            pivot = change_pivot(build, options.pivot)
+            pivot = change_pivot(build, options.pivot, warnings)
             parts["build.bin"] = records.encode(build)
             build = records.decode(parts["build.bin"], "build", warnings)
         count = 0
@@ -141,7 +160,9 @@ def run(options):
                 options.facing, options.scale, options.translate, options.fps, options.rename)) or options.hide_layer:
             invalid("纯 Build 仅可编辑枢轴")
         path = stage / "edited.zip"
-        records.checked_zip(path, parts, warnings)
+        checked = records.checked_zip(path, parts, warnings)
+        if pivot is not None:
+            verify_pivot(checked, pivot)
         data = {"kind": "anim_edit", "bounds_updated": count, "pivot_symbol_id": pivot,
                 "texture_reencoded": False}
         return data, publish(path, target), list(dict.fromkeys(warnings))

@@ -66,16 +66,9 @@ def binary_build(build, filenames, entries):
         for frame in symbol["frames"]:
             item = entries[symbol["id"], frame["framenum"]]
             start = len(vertices)
-            regions = image_regions(item["image"])
-            if not regions:
-                raise Problem(
-                    "unsupported_mesh",
-                    "全透明图片无法确认有效网格",
-                    status=2,
-                    reason="empty_mesh",
-                    symbol_id=symbol["id"],
-                    frame=frame["framenum"],
-                )
+            image = item["image"]
+            # Keep a real quad for fully transparent placeholders and later reskins.
+            regions = image_regions(image) or [(0, 0, *image.size)]
             item["regions"] = regions
             vertices.extend(vertices_for(frame, item["box"], item["page"], item["page_size"], regions))
             limit(len(vertices), 100000, "detail_vertices")

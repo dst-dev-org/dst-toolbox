@@ -25,14 +25,14 @@ def corners(box):
 def expand(canvas, action, options):
     left, top, (w, h) = canvas
     right, bottom = left + w, top + h
-    for frame in action["frames"]:
-        if options.show_bounds:
-            x, y, r, b = corners(frame["bounds"])
-            left, top, right, bottom = min(left, x), min(top, y), max(right, r), max(bottom, b)
-        if options.show_pivots:
-            for item in frame["elements"]:
-                x, y = item["matrix"][4:]
-                left, top, right, bottom = min(left, x), min(top, y), max(right, x), max(bottom, y)
+    frame = action["frames"][options.frame]
+    if options.show_bounds:
+        x, y, r, b = corners(frame["bounds"])
+        left, top, right, bottom = min(left, x), min(top, y), max(right, r), max(bottom, b)
+    if options.show_pivots:
+        for item in filter(bounds.visible, frame["elements"]):
+            x, y = item["matrix"][4:]
+            left, top, right, bottom = min(left, x), min(top, y), max(right, x), max(bottom, y)
     left, top = floor(left) - 8, floor(top) - 8
     size = ceil(right) + 9 - left, ceil(bottom) + 9 - top
     texture.check_size(size)
@@ -41,13 +41,15 @@ def expand(canvas, action, options):
 
 def annotate(image, canvas, frame, scene, options):
     left, top, _ = canvas
-    elements = frame["elements"]
+    elements = list(filter(bounds.visible, frame["elements"]))
     info = {}
     draw = ImageDraw.Draw(image)
 
     def outline(box, color):
         x, y, r, b = corners(box)
-        draw.rectangle((x - left, y - top, r - left, b - top), outline=color)
+        if r > x and b > y:
+            draw.rectangle((floor(x) - left, floor(y) - top, ceil(r) - left - 1,
+                            ceil(b) - top - 1), outline=color)
 
     if options.show_bounds:
         computed = bounds.extent(elements, scene.index) if elements else None
@@ -59,7 +61,9 @@ def annotate(image, canvas, frame, scene, options):
         limit(len(elements), 256, "overlay_layers")
         layers = []
         names = scene.anim["names"]
-        for i, element in enumerate(elements):
+        for i, element in enumerate(frame["elements"]):
+            if not bounds.visible(element):
+                continue
             x, y = element["matrix"][4:]
             color = COLORS[i % len(COLORS)]
             layer = names.get(element["layer_id"])

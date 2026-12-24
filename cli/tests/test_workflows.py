@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 from zipfile import ZipFile
 
+from test_build import sample
 from samples import PAGE, archive, build, complete, tex
 from test_texture import BACKEND, ConversionCase
 
@@ -184,6 +185,16 @@ RegisterInventoryItemAtlas("icon.xml","gear.tex")
 
 
 class Pictures(ConversionCase):
+    def test_trim_ignores_fully_transparent_rgb(self):
+        from PIL import Image
+
+        image = Image.new("RGBA", (5, 3), (0, 255, 0, 0))
+        image.putpixel((1, 1), (255, 0, 0, 255))
+        image.save(self.cwd / "hidden.png")
+        self.call("assets", "image", "hidden.png", "--size", "4x4", "--trim", "--out", "out.png")
+        with Image.open(self.cwd / "out.png") as output:
+            self.assertEqual(output.getchannel("A").getextrema(), (255, 255))
+
     def test_image(self):
         from PIL import Image
 
@@ -224,12 +235,24 @@ class Edits(ConversionCase):
             self.call(*args, *extra, "--out", "bad.zip", status=2)
 
     def test_pivot(self):
-        (self.cwd / "a.zip").write_bytes(archive({"build.bin":build(),PAGE:tex()}))
+        (self.cwd / "a.zip").write_bytes(archive(sample(actions=False)))
         self.call("assets","anim","edit","a.zip","--pivot","blade","2","6","--out","b.zip")
         data = self.call("assets","inspect","b.zip","--details")["data"]["build"]
         frame = data["symbols"][0]["frames"][0]
         self.assertEqual([frame["x"],frame["y"]],[0.5,-4.5])
-        self.assertEqual(data["vertices"][0][:2],[-0.5,-2.5])
+        self.assertEqual(data["vertices"][0][:2], [-1, -6])
+
+    def test_edit_checks_serialized_mesh_and_range(self):
+        source = self.cwd / "source.zip"
+        source.write_bytes(archive(sample(actions=False)))
+        args = ("assets", "anim", "edit", source, "--pivot", "blade")
+        for x in ("131073", "-131073", "16777216", "nan"):
+            self.assertEqual(self.call(*args, x, "0", "--out", "bad.zip", status=2)["code"], "invalid_edit")
+        result = self.call(*args, "65536.0032", "-65535.997", "--out", "ok.zip", backend=None)
+        self.assertIn("pivot_rounded", result["warnings"])
+        source.write_bytes(archive(sample(actions=False, mirror=True)))
+        self.assertEqual(self.call(*args, "1", "1", "--out", "bad.zip", status=2)["code"], "unsupported_mesh")
+        self.assertFalse((self.cwd / "bad.zip").exists())
 
     def test_untouched_bounds(self):
         (self.cwd / "a.zip").write_bytes(complete())

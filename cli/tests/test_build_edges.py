@@ -101,15 +101,11 @@ class Rebuild(ConversionCase):
         with ZipFile(self.cwd / "split.zip") as z:
             self.assertNotIn("anim.bin", z.namelist())
 
-    def test_reject_missing_or_unregistered_or_transparent(self):
-        from PIL import Image
-
+    def test_reject_missing_or_unregistered(self):
         self.images[0].rename(self.folder / "rogue.png")
         self.call(*self.args, "--out", "bad.zip", status=1)
         (self.folder / "rogue.png").unlink()
         self.call(*self.args, "--out", "bad.zip", status=2)
-        Image.new("RGBA", (5, 3)).save(self.images[0])
-        self.assertEqual(self.call(*self.args, "--out", "bad.zip", status=2)["code"], "unsupported_mesh")
         self.assertFalse((self.cwd / "bad.zip").exists())
 
     def test_stable_output_and_preserved_gaps(self):

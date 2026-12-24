@@ -13,6 +13,11 @@ def pack(options, binary):
     target = Path(options.out)
     flat_name(options.name)
     flat_name(options.name + ".xml")
+    isolate = getattr(options, "isolate_mips", False)
+    if isolate and options.no_mipmaps:
+        raise Problem("invalid_arguments", "--isolate-mips 与 --no-mipmaps 不能同时使用", status=2)
+    # Eight base pixels keep 4×4 DXT blocks independent through mip level 1.
+    alignment = 8 if isolate else 4
     directory, entries, original = manifest.sources(Path(options.file))
     policy = original if options.uv_policy == "auto" else options.uv_policy
     with staging(target) as stage:
@@ -22,7 +27,7 @@ def pack(options, binary):
             pixels += image.width * image.height
             limit(pixels, layout.MAX_SIDE**2, "atlas_pixels")
             item["image"] = image
-        dimensions = layout.arrange(entries)
+        dimensions = layout.arrange(entries, alignment=alignment)
         chain = layout.mip_chain(entries, dimensions, options.no_mipmaps)
         result, info = texture.encode(chain, stage, binary, options)
         output = stage / "atlas"
@@ -43,6 +48,7 @@ def pack(options, binary):
         data.update(
             uv_policy=policy,
             texture=filename,
+            alignment_px=alignment,
             elements=[{k: e[k] for k in ("name", "file", "box")} for e in entries],
         )
         return data, publish(output, target), []

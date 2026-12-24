@@ -4,14 +4,8 @@ import json
 
 from ...errors import Problem, limit
 from ..files import flat_name, is_link, read_bytes
+from ..json_fields import unique_fields
 from .xmlio import MAX_ELEMENTS, OFFSETS
-
-
-def unique_fields(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise Problem("invalid_manifest", "清单中出现重复字段")
-    return result
 
 
 def load(path):
@@ -70,7 +64,7 @@ def sources(path):
         for child in directory.iterdir():
             if is_link(child):
                 raise Problem("unsafe_path", "图集目录不能包含链接")
-            if child.suffix.lower() == ".png":
+            if child.suffix.lower() == ".png" and child.is_file():
                 pngs.append(child)
                 limit(len(pngs), MAX_ELEMENTS, "atlas_elements")
     elif path.is_file() and path.suffix.lower() == ".png":

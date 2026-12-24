@@ -98,7 +98,7 @@ class Assets(unittest.TestCase):
             self.reject(t[:14] + bytes(4) + t[18:], "invalid_mip_layout")
             self.reject(t[:18] + pack("<H", 3) + t[20:], "invalid_mip_dimensions")
             self.reject(t + b"!", "trailing_bytes")
-        self.reject(b"KTEX" + pack("<I", 0xFFFC4200), "unsupported_ktex_format", 2)
+        self.reject(b"KTEX" + pack("<I", 0xFFFC4250), "unsupported_ktex_format", 2)
 
     def test_legacy_and_other_zip(self):
         for name, kind in [("build.xml", "legacy_xml"), ("other", "zip")]:

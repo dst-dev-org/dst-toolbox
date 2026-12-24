@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 from copy import deepcopy
 from dataclasses import dataclass
 
@@ -10,11 +9,12 @@ from PIL import Image
 
 from ...errors import Problem, limit
 from .. import texture
-from ..atlas.manifest import unique_fields
+from ..json_fields import unique_fields
 from ..files import is_link, read_bytes
 from ..inspection import read_binary
 from ..validation import check_references
 from .mesh import rectangles, unsupported
+from .pivot import centers, valid_pivot
 from .writer import MAX_PAGES
 
 MAX_PIXELS = 16 * 1024 * 1024
@@ -196,14 +196,6 @@ def same_field(expected, value):
     return value == expected
 
 
-def valid_pivot(pivot):
-    return (
-        isinstance(pivot, list)
-        and len(pivot) == 2
-        and all(type(v) in (int, float) and -1e6 <= v <= 1e6 and math.isfinite(v) for v in pivot)
-    )
-
-
 def check_manifest(manifest, build):
     pages = manifest.get("pages")
     if (
@@ -298,6 +290,8 @@ def load(path, allow_resize):
                 }
             )
         if resized or pivot_changed:
-            frame.update(w=w, h=h, x=w / 2 - px, y=h / 2 - py)
+            x, y = centers(w, h, px, py, warnings)
+            frame.update(w=w, h=h, x=x, y=y)
+            edits[-1]["new_pivot_px"] = [w / 2 - x, h / 2 - y]
         entries[key, n] = {"name": item["file"], "image": image}
     return Project(original, rebuilt, entries, anim, anim_raw, edits, warnings)

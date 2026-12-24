@@ -33,10 +33,16 @@ def pixel_box(elements, index):
     return floor(left), floor(top), ceil(right), ceil(bottom)
 
 
+def visible_items(action):
+    return (item for frame in action["frames"] for item in frame["elements"] if bounds.visible(item))
+
+
 def canvas_box(action, index):
     # The stored ANIM box can be padded or stale after reskinning.
-    elements = [item for frame in action["frames"] for item in frame["elements"]]
+    elements = list(visible_items(action))
     if not elements:
+        if any(frame["elements"] for frame in action["frames"]):
+            return 0, 0, (1, 1)
         raise Problem("empty_animation", "整个动作没有可定位的图层", status=2)
     left, top, right, bottom = pixel_box(elements, index)
     limit(max(map(abs, (left, top, right, bottom))), 1 << 24, "canvas_coordinate")
@@ -78,6 +84,10 @@ def compose(elements, scene, canvas):
     limit(scene.work_pixels, 256 * 1024 * 1024, "render_pixels")
     # ANIM is front first for equal depths. Composite back to front.
     for item in reversed(sorted(elements, key=lambda e: e["z"])):
+        if not bounds.visible(item):
+            if "zero_scale_layer" not in scene.warnings:
+                scene.warnings.append("zero_scale_layer")
+            continue
         frame = index.resolve(item)
         box = pixel_box([item], index)
         scene.work_pixels += (box[2] - box[0]) * (box[3] - box[1]) + int(frame["w"] * frame["h"])
@@ -98,12 +108,18 @@ def overview(stage, scene):
 
     def images():
         for i, action in enumerate(actions):
-            canvas = canvas_box(action, scene.index)
-            n = next(n for n, frame in enumerate(action["frames"]) if frame["elements"])
+            n = next((n for n, frame in enumerate(action["frames"])
+                      if any(map(bounds.visible, frame["elements"]))), None)
             tiles.append({"bank": action["bank"], "animation": action["name"],
                           "facing": action["facing"], "frame": n})
             label = action["name"].encode("ascii", "replace").decode()
-            yield compose(action["frames"][n]["elements"], scene, canvas), f"{i}  {label}"
+            if n is None:
+                if "empty_track" not in scene.warnings:
+                    scene.warnings.append("empty_track")
+                tile = Image.new("RGBA", (1, 1))
+            else:
+                tile = compose(action["frames"][n]["elements"], scene, canvas_box(action, scene.index))
+            yield tile, f"{i}  {label}"
 
     path = stage / "overview.png"
     return path, {"kind": "overview", "format": "PNG", "tiles": tiles,
