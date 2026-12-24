@@ -11,7 +11,7 @@ from ..files import is_link, publish, read_bytes, staging
 from ..symbols.convert import write_checked, zip_target
 from ..symbols.project import frames
 from .compiler import sample
-from .decompile import decoded_frames, extract, load
+from .decompile import SUFFIXES, decoded_frames, extract, load
 from .fidelity import Comparison
 
 
@@ -71,6 +71,12 @@ def unpack(options, binary):
         if "unresolved_names" in warnings:
             comparison.unknown.append("unresolved_names")
         for i, a in enumerate(data["anim"]["animations"]):
+            # krane drops unrecognized masks and Spriter interprets suffixes
+            # on unsuffixed (all-direction) names as directional tracks.
+            if a["facing"] != 255 and a["facing"] not in SUFFIXES:
+                comparison.loss("unsupported_facing", animation=i, facing=a["facing"])
+            if a["facing"] == 255 and a["name"].endswith(tuple(SUFFIXES.values())):
+                comparison.loss("ambiguous_facing_suffix", animation=i)
             if a["fps"] != 40:
                 comparison.loss("timing", animation=i)
             for j, f in enumerate(a["frames"]):

@@ -143,6 +143,7 @@ def write_checked(stage, binary, options, build, entries, anim_raw):
     archive.write_zip(output, payloads)
     result, warnings, data = verify(build, entries, anim_raw, read_bytes(output))
     result["mip_policy"] = "none" if options.no_mipmaps else "per_element_lanczos"
+    result["mip_tail_policy"] = "none" if options.no_mipmaps else "box_on_shared_grid"
     return output, result, warnings, data
 
 

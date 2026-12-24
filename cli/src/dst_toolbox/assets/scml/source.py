@@ -97,24 +97,46 @@ def resize_canvas(node, old, new):
         node.set("height", str(new[1]))
 
 
+def resize_objects(root, resized):
+    """Convert explicit object pivots only. Absent overrides inherit the resized file."""
+    for obj in root.findall("entity/animation/timeline/key/object"):
+        identity = number(obj, "folder"), number(obj, "file")
+        if identity in resized:
+            resize_canvas(obj, *resized[identity])
+
+
+def check_image_paths(symbols):
+    names, paths, parents = set(), set(), set()
+    for symbol in symbols:
+        label = name(symbol.get("name")).casefold()
+        require(label not in names, "duplicate_symbol")
+        names.add(label)
+        for img in symbol.findall("file"):
+            rel = img.get("name", "")
+            require(0 < len(rel) < 256 and rel.endswith(".png"), "invalid_image_path")
+            parts = tuple(flat_name(part) for part in rel.split("/"))
+            paths.add(parts)
+            parents.update(parts[:i] for i in range(1, len(parts)))
+    require(paths.isdisjoint(parents), "image_path_conflict")
+
+
 def snapshot_images(root, base, folder, allow_resize):
     paths, images, resized = {}, {}, {}
     total = 0
-    for symbol in indexed(root.findall("folder")).values():
-        name(symbol.get("name"))
+    symbols = indexed(root.findall("folder")).values()
+    limit(sum(len(s.findall("file")) for s in symbols), 256, "scml_images")
+    check_image_paths(symbols)
+    for symbol in symbols:
         files = indexed(symbol.findall("file"))
         require(files and sorted(files) == list(range(len(files))), "unsupported_file_index")
         for img in files.values():
-            rel = img.get("name", "")
-            require(0 < len(rel) < 256 and rel.endswith(".png"), "invalid_image_path")
+            rel = img.get("name")
             target = base
             for part in rel.split("/"):
-                flat_name(part)
                 target /= part
                 require(not is_link(target), "unsafe_path")
             stem = Path(rel).stem
             require(stem.lower() not in paths, "duplicate_image_key")
-            limit(len(paths) + 1, 256, "scml_images")
             raw = read_bytes(target)
             image = texture.png_image(raw)
             declared = number(img, "width"), number(img, "height")
@@ -279,8 +301,7 @@ def snapshot(path, folder, stem, allow_resize=False):
     for obj in root.findall("entity/animation/timeline/key/object"):
         identity = number(obj, "folder"), number(obj, "file")
         require(identity in files, "bad_image_ref")
-        if identity in resized:
-            resize_canvas(obj, *resized[identity])
+    resize_objects(root, resized)
     folders = {number(f, "id"): f.get("name") for f in root.findall("folder")}
     clips = {}
     warnings = {"canvas_resized"} if resized else set()

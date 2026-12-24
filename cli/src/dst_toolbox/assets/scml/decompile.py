@@ -11,7 +11,7 @@ from ..files import is_link, read_bytes
 from ..inspection import read_binary, read_zip
 from ..symbols import project
 from ..validation import validate
-from .source import MAX_SCML, check_tree, name, number, parse, require, resize_canvas
+from .source import MAX_SCML, check_tree, name, number, parse, require, resize_canvas, resize_objects
 
 SUFFIXES = {mask: "_" + label for label, mask in FACINGS.items()}
 
@@ -170,7 +170,9 @@ def extract(stage, edit, data, payloads, images, binary, timeout):
     check_tree(root)
     restore_layers(root, data["anim"])
     # Flatten the checked symbol subdirectories. Avoid native clipping of transparent margins.
-    for node in root.findall("folder/file"):
+    folder_ids = {node: number(group, "id") for group in root.findall("folder") for node in group.findall("file")}
+    resized = {}
+    for node, folder_id in folder_ids.items():
         rel = node.get("name")
         require(rel in expected, "image_mismatch")
         identity = expected.pop(rel)
@@ -181,10 +183,12 @@ def extract(stage, edit, data, payloads, images, binary, timeout):
             if img.size != declared:
                 require(min(declared) > 0, "size_mismatch")
                 resize_canvas(node, declared, img.size)
+                resized[folder_id, number(node, "id")] = declared, img.size
         basename = Path(rel).name
         texture.save_verified(img, edit / basename)
         node.set("name", basename)
     require(not expected, "image_mismatch")
+    resize_objects(root, resized)
     path = edit / filename
     with path.open("xb") as stream:
         ET.ElementTree(root).write(stream, encoding="utf-8", xml_declaration=True)

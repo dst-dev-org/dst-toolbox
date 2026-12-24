@@ -49,6 +49,7 @@ def pack(options, binary):
             uv_policy=policy,
             texture=filename,
             alignment_px=alignment,
+            mip_tail_policy="none" if options.no_mipmaps else "box_on_shared_grid",
             elements=[{k: e[k] for k in ("name", "file", "box")} for e in entries],
         )
         return data, publish(output, target), []

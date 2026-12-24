@@ -53,3 +53,16 @@ class Geometry(unittest.TestCase):
         track = dict(name="idle", bank_id=1, bank="test", facing=8, frames=[], frame_count=0, fps=40)
         check.compare_anim({"animations": [track, track]}, {"animations": [track]})
         self.assertIn("duplicate_animation", check.losses)
+
+    def test_object_canvas_override_keeps_pixel_anchor(self):
+        from dst_toolbox.assets.scml.source import resize_objects
+
+        root = ET.fromstring('<spriter_data><entity><animation><timeline><key>'
+                             '<object folder="2" file="4" pivot_x="0.25" pivot_y="0.50"/>'
+                             '<object folder="2" file="4"/>'
+                             '</key></timeline></animation></entity></spriter_data>')
+        resize_objects(root, {(2, 4): ((16, 24), (32, 48))})
+        override, inherited = root.findall(".//object")
+        self.assertEqual((float(override.get("pivot_x")), float(override.get("pivot_y"))), (0.125, 0.75))
+        self.assertNotIn("pivot_x", inherited.attrib)
+        self.assertNotIn("pivot_y", inherited.attrib)

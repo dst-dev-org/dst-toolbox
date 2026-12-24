@@ -236,6 +236,28 @@ class Scml(ConversionCase):
         self.call("assets", "validate", "escape.zip")
         self.assertEqual(self.unpack("escape.zip", status=1)["code"], "unsupported_name")
 
+    def test_folder_and_file_conflicts_before_sampling(self):
+        folders = self.tree.findall("folder")
+        folders[1].set("name", "BODY")
+        self.assertEqual(self.pack(status=1)["code"], "duplicate_symbol")
+        folders[1].set("name", "spark")
+        for first, other in ((0, 1), (1, 0)):
+            folders[first].find("file").set("name", "art/body.png")
+            folders[other].find("file").set("name", "art/body.png/spark.png")
+            self.assertEqual(self.pack(status=1)["code"], "image_path_conflict")
+
+    def test_unrepresentable_facing_reports_loss(self):
+        self.pack()
+        parts = self.members()
+        raw = bytearray(parts["anim.bin"])
+        offset = 28 + struct.unpack_from("<I", raw, 24)[0]
+        for mask in (3, 12):
+            raw[offset] = mask
+            parts["anim.bin"] = bytes(raw)
+            (self.cwd / "mask.zip").write_bytes(archive(parts))
+            report = self.unpack("mask.zip", status=1)
+            self.assertIn("unsupported_facing", {item["code"] for item in report["data"]["conversion"]["losses"]})
+
     def test_xml_preflight(self):
         a, b = self.tree.findall("folder/file")
         b.set("name", "art/body.png")
