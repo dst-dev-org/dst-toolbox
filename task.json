@@ -1,0 +1,13 @@
+{
+  "mac": {
+    "archive": "49e73e5a18fea2bc796426203f30acc99f4a878f63b838dc6dc1ab53980fe441",
+    "checks": 8,
+    "exchange": "22b42d81b3199610a94882d2521b5f6536985f2f15928fa96a7c29ced779b2a6",
+    "provenance": "built",
+    "verified": 84
+  },
+  "phase": "waiting_windows",
+  "revision": "cfa9d72847513ff7f4934b9df6d1f8a7b025bdf4",
+  "schema": 1,
+  "tree": "446a8c8dbe2eb4b177754148189a66c9f6f03b80"
+}
