@@ -34,7 +34,31 @@ scripts/package/build-macos.sh "$run"
 
 [构建入口](scripts/package/build-macos.sh) 在 `$run` 下新建环境，按[依赖锁](scripts/package/requirements-macos.txt)安装 wheel。[采样器](native/scml/)核对 Klei 文件的 Git 对象和 SHA-256，再在临时副本上应用补丁。[原生工具](scripts/ktech/)共用一次编译的 ImageMagick、libpng 和 ktools 源码。可用 `DST_SOURCE_CACHE` 指向仅含 `ktools.tar.gz`、`ImageMagick.tar.gz`、`libpng.tar.gz` 的本地目录，仍校验摘要。获取失败时检查来源、网络和校验值，换新目录重试。
 
-构建依次运行 196 组 mip 尺寸检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置三个原生程序，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。尚未完成异机、Windows、签名公证或对外分发审核，详见[第三方声明](../NOTICE)。
+构建依次运行 196 组 mip 尺寸检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置三个原生程序，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。尚未完成异机、跨端互换、签名公证或对外分发审核，详见[第三方声明](../NOTICE)。
+
+## 在 Windows x64 独立重建
+
+需要 Windows x64、Git for Windows、WinLibs MinGW-w64 GCC 15.2.0（UCRT posix-seh，地址和 SHA-256 见 [Windows 源码锁](scripts/ktech/windows-sources.lock.json)）、CMake 3.31.10、Ninja、uv、CPython 3.13 和网络。构建目录使用新的绝对路径，不含空白或逗号；最终运行包还会单独解压到中文和空格路径验收。原生脚本接受 `MINGW_ROOT`、`GIT_BASH`、`CMAKE`、`NINJA`、`DST_PYTHON` 环境变量或 `-MingwRoot`、`-GitBash`、`-Cmake`、`-Ninja`、`-Python` 参数；打包脚本另有 `-Uv`、`-SourceCache`。
+
+```powershell
+$env:MINGW_ROOT = 'C:\tools\winlibs\mingw64'
+$env:GIT_BASH = 'C:\Program Files\Git\bin\bash.exe'
+$env:CMAKE = 'C:\tools\python313\Scripts\cmake.exe'
+$env:NINJA = 'C:\tools\python313\Scripts\ninja.exe'
+$env:DST_SOURCE_CACHE = 'D:\dst-cache'   # 可选：ktools/libpng/ImageMagick/zlib 四个 .tar.gz
+$native = 'D:\dst-build\native'
+$package = 'D:\dst-build\package'
+New-Item -ItemType Directory -Force -Path $native | Out-Null
+uv venv --python 3.13 "$native\env"
+scripts/ktech/build-windows.ps1 -Run $native
+native/scml/build-windows.ps1 -Run $native
+scripts/package/build-windows.ps1 -Run $package -NativeRun $native
+scripts/package/test-windows.ps1 -Backend "$native\backend" -Python "$package\env\Scripts\python.exe" -Gxx "$env:MINGW_ROOT\bin\g++.exe"
+```
+
+`scripts/ktech/build-windows.ps1` 用锁获取四个源档，构建 zlib 1.3.1、libpng 1.6.56、ImageMagick 7.1.2-18（Q16 HDRI、zero-configuration、静态 PNG/zlib）和 ktools；`native/scml/build-windows.ps1` 用现有锁文件获取三个补丁所需的上游片段并构建采样器。Windows 专属修补只在临时构建副本中处理 GNU sed 生成的内嵌字符串与 libtool 归档命令截断，所有原始补丁仍按原字节校验后应用；产物路径经 `-ffile-prefix-map` 脱敏。`scripts/package/build-windows.ps1` 新建隔离环境、按[依赖锁](scripts/package/requirements-windows.txt)安装并运行 [归档验证](scripts/package/verify.py)，结果在 `$package\output\dst-toolbox-0.6.0.dev1-windows-x64.zip` 和 `$package\verify\verified.json`。
+
+`test-windows.ps1` 编译原生测试替身并运行完整 CLI 套件（含独立的 Windows junction 与进程回收测试）。[qa_windows.py](scripts/package/qa_windows.py) 提供 31 次额外合成 QA 并测量纹理损失；[make_exchange.py](scripts/package/make_exchange.py) 用自制样例生成 Windows 侧跨端交换包。两者可分别用 `$package\env\Scripts\python.exe -B scripts/package/qa_windows.py $native\backend <new-report.json>` 和 `--cli <解压目录>\dst-toolbox\dst-toolbox.exe --output-root <new-dir>` 调用。跨端互换仍需在 macOS 上比对，不因 Windows 自身往返通过而视为完成。
 
 ## 用自制样例验证转换
 

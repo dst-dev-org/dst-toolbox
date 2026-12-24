@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from dst_toolbox import __version__
 from dst_toolbox.assets import backend
 from dst_toolbox.errors import Problem
+from windows_support import WINDOWS, make_directory_link
 
 
 class Bundle(unittest.TestCase):
@@ -65,10 +66,14 @@ class Bundle(unittest.TestCase):
             self.manifest.write_text(value)
             self.rejects("backend_integrity", None)
 
-    @unittest.skipIf(sys.platform == "win32", "requires symlinks")
     def test_reject_alias(self):
         binary = backend.resolve(None)
-        copy = self.base / "outside"
-        binary.rename(copy)
-        binary.symlink_to(copy)
+        if WINDOWS:
+            outside = self.base / "outside"
+            self.folder.rename(outside)
+            make_directory_link(self.folder, outside)
+        else:
+            copy = self.base / "outside"
+            binary.rename(copy)
+            binary.symlink_to(copy)
         self.rejects("backend_integrity", None)

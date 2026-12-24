@@ -11,15 +11,26 @@ import subprocess
 import sys
 import sysconfig
 import tarfile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
 CLI_ROOT = HERE.parents[1]
 SAMPLER = CLI_ROOT / "native/scml"
 sys.path.insert(0, str(CLI_ROOT / "src"))
 from dst_toolbox import __version__
+from dst_toolbox.assets.files import is_link
 
 TOOLS = ("ktech", "krane", "klei-scml-stage")
-STEM = f"dst-toolbox-{__version__}-macos-arm64"
+WINDOWS = sys.platform == "win32"
+PLATFORM = "windows-x64" if WINDOWS else "macos-arm64"
+STEM = f"dst-toolbox-{__version__}-{PLATFORM}"
+ARCHIVE_ROOT = "dst-toolbox" if WINDOWS else STEM
+ARCHIVE_SUFFIX = ".zip" if WINDOWS else ".tar.gz"
+CLI_NAME = "dst-toolbox.exe" if WINDOWS else "dst-toolbox"
+
+
+def binary_name(tool):
+    return tool + ".exe" if WINDOWS else tool
 
 
 def digest(path):
@@ -29,25 +40,132 @@ def digest(path):
 
 def inventory(root):
     files, links = {}, {}
-    for path in sorted(root.rglob("*")):
-        key = path.relative_to(root).as_posix()
-        if path.is_symlink():
-            link = path.readlink()
-            if link.is_absolute() or not path.resolve(strict=True).is_relative_to(root.resolve()):
-                raise ValueError(f"unexpected symlink: {key}")
-            links[key] = str(link)
-        elif path.is_file() and key != "manifest.json":
-            files[key] = digest(path)
-    return files, links
+
+    def walk(directory):
+        for path in sorted(directory.iterdir(), key=lambda item: item.name):
+            key = path.relative_to(root).as_posix()
+            if is_link(path):
+                if WINDOWS:
+                    raise ValueError(f"unexpected link: {key}")
+                link = path.readlink()
+                if link.is_absolute() or not path.resolve(strict=True).is_relative_to(root.resolve()):
+                    raise ValueError(f"unexpected symlink: {key}")
+                links[key] = str(link)
+            elif path.is_dir():
+                walk(path)
+            elif path.is_file() and key != "manifest.json":
+                files[key] = digest(path)
+
+    walk(root)
+    return (
+        {key: files[key] for key in sorted(files)},
+        {key: links[key] for key in sorted(links)},
+    )
 
 
-def check_native(root):
-    """Validate the final, signed Mach-O files, including indirect Pillow libraries."""
-    for path in root.rglob("*"):
-        if path.is_symlink() or not path.is_file():
+def _local_path_patterns(extra_paths=()):
+    roots = [Path.home(), CLI_ROOT, CLI_ROOT.parent, CLI_ROOT.parent.parent]
+    roots.extend(Path(path) for path in extra_paths if path is not None)
+    patterns = set()
+    for root in roots:
+        try:
+            text = str(root.resolve(strict=False))
+        except OSError:
             continue
-        if os.fsencode(Path.home()) + b"/" in path.read_bytes():
-            raise ValueError(f"embedded home path: {path.name}")
+        if len(text) < 4:
+            continue
+        for variant in {text, text.replace("\\", "/"), text.lower()}:
+            for encoding in ("utf-8", "utf-16-le"):
+                raw = variant.encode(encoding)
+                patterns.add((raw, raw.lower()))
+    return patterns
+
+
+def check_embedded_paths(root, extra_paths=()):
+    patterns = _local_path_patterns(extra_paths)
+    for path in root.rglob("*"):
+        if is_link(path) or not path.is_file():
+            continue
+        data = path.read_bytes()
+        lowered = data.lower()
+        for raw, lower in patterns:
+            if raw in data or lower in lowered:
+                raise ValueError(f"embedded local path: {path.relative_to(root).as_posix()}")
+
+
+_SYSTEM_DLLS = frozenset({
+    "advapi32.dll", "bcrypt.dll", "cabinet.dll", "cfgmgr32.dll", "comctl32.dll",
+    "comdlg32.dll", "credui.dll", "crypt32.dll", "d3d11.dll", "dbghelp.dll", "dnsapi.dll",
+    "dwmapi.dll", "dxgi.dll", "gdi32.dll", "gdiplus.dll", "imm32.dll", "iphlpapi.dll",
+    "kernel32.dll", "kernelbase.dll", "mpr.dll", "mscoree.dll", "msimg32.dll",
+    "msvcrt.dll", "mswsock.dll", "ncrypt.dll", "netapi32.dll", "ntdll.dll", "ole32.dll",
+    "oleaut32.dll", "opengl32.dll", "psapi.dll", "rpcrt4.dll", "secur32.dll", "sechost.dll",
+    "setupapi.dll", "shell32.dll", "shlwapi.dll", "ucrtbase.dll", "urlmon.dll", "user32.dll",
+    "userenv.dll", "usp10.dll", "uxtheme.dll", "version.dll", "winhttp.dll", "wininet.dll",
+    "winmm.dll", "winspool.drv", "wintrust.dll", "ws2_32.dll", "wtsapi32.dll",
+})
+
+
+def _is_system_dll(name):
+    lowered = name.lower()
+    return (
+        lowered in _SYSTEM_DLLS
+        or lowered.startswith("api-ms-win-")
+        or lowered.startswith("ext-ms-win-")
+    )
+
+
+def check_pe(path):
+    """Require an x64 PE backend that imports only Windows/UCRT system DLLs."""
+    try:
+        import pefile
+    except ImportError:
+        raise ValueError("pefile is required to inspect Windows backends") from None
+    try:
+        pe = pefile.PE(str(path), fast_load=True)
+    except pefile.PEFormatError:
+        raise ValueError(f"not a PE file: {path.name}") from None
+    try:
+        if pe.FILE_HEADER.Machine != 0x8664 or pe.OPTIONAL_HEADER.Magic != 0x20B:
+            raise ValueError(f"expected x64 PE: {path.name}")
+        directories = [
+            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+            pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"],
+        ]
+        pe.parse_data_directories(directories=directories)
+        imported = []
+        for entry in getattr(pe, "DIRECTORY_ENTRY_IMPORT", ()):
+            imported.append(entry.dll)
+        for entry in getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", ()):
+            imported.append(entry.dll)
+        for raw in imported:
+            if isinstance(raw, bytes):
+                try:
+                    dll = raw.decode("ascii")
+                except UnicodeDecodeError:
+                    raise ValueError(f"unreadable import in: {path.name}") from None
+            else:
+                dll = str(raw)
+            if not _is_system_dll(dll):
+                raise ValueError(f"unexpected import in {path.name}: {dll}")
+    finally:
+        pe.close()
+
+
+def check_native(root, extra_paths=()):
+    """Validate the bundled native executables and reject machine-local paths."""
+    check_embedded_paths(root, extra_paths)
+    if WINDOWS:
+        for tool in TOOLS:
+            path = root / "backend" / binary_name(tool)
+            if not path.is_file() or is_link(path):
+                raise ValueError(f"missing backend: {path.name}")
+            check_pe(path)
+        return
+    # macOS: validate the final, signed Mach-O files, including indirect Pillow libraries.
+    for path in root.rglob("*"):
+        if is_link(path) or not path.is_file():
+            continue
         if path.name not in (*TOOLS, "dst-toolbox") and path.suffix not in (".dylib", ".so"):
             continue
         if subprocess.check_output(["lipo", "-archs", path], text=True).strip() != "arm64":
@@ -62,80 +180,165 @@ def check_native(root):
             raise ValueError(f"unexpected dependency: {path.name} -> {dep}")
 
 
+def _package_license(package):
+    dist = metadata.distribution(package)
+    candidates = []
+    for entry in dist.files or ():
+        normalized = str(entry).replace("\\", "/")
+        basename = normalized.rsplit("/", 1)[-1].upper()
+        if basename in ("LICENSE", "LICENSE.TXT", "LICENSE.MD", "COPYING", "COPYING.TXT"):
+            candidates.append((normalized, entry))
+    if not candidates:
+        raise FileNotFoundError(f"license file missing for {package}")
+    candidates.sort(key=lambda item: (
+        0 if "/licenses/" in item[0].lower() else 1,
+        len(item[0]),
+        item[0].lower(),
+    ))
+    located = Path(dist.locate_file(candidates[0][1]))
+    if not located.is_file():
+        located = Path(os.fspath(located).replace("/", os.sep))
+    if not located.is_file():
+        raise FileNotFoundError(f"license file missing for {package}: {candidates[0][0]}")
+    return located
+
+
 def notices(run, dest):
     dest.mkdir()
     src = run / "src"
+    seen = {}
+
+    def copy_unique(source, name):
+        data = source.read_bytes()
+        key = hashlib.sha256(data).hexdigest()
+        if key in seen:
+            return
+        seen[key] = name
+        (dest / name).write_bytes(data)
+
     for name in ("LICENSE", "NOTICE"):
-        shutil.copyfile(CLI_ROOT.parent / name, dest / f"dst-toolbox-{name}.txt")
-    for name in ("ImageMagick/LICENSE", "ImageMagick/NOTICE", "libpng/LICENSE",
-                 "ktools/LICENSE.txt", "ktools/NOTICE.txt", "ktools/lib/boost/LICENSE_1_0.txt",
-                 "ktools/lib/squish/LICENSE.txt", "ktools/lib/tclap/LICENSE.txt",
-                 "ktools/lib/pugixml/LICENSE.md"):
-        shutil.copyfile(src / name, dest / name.replace("/", "-"))
-    shutil.copyfile(run / "sampler/upstream/LICENSE", dest / "Klei.txt")
+        copy_unique(CLI_ROOT.parent / name, f"dst-toolbox-{name}.txt")
+    for name in (
+        "ImageMagick/LICENSE", "ImageMagick/NOTICE", "libpng/LICENSE",
+        "ktools/LICENSE.txt", "ktools/NOTICE.txt", "ktools/lib/boost/LICENSE_1_0.txt",
+        "ktools/lib/squish/LICENSE.txt", "ktools/lib/tclap/LICENSE.txt",
+        "ktools/lib/pugixml/LICENSE.md",
+    ):
+        copy_unique(src / name, name.replace("/", "-"))
+    if (src / "zlib/LICENSE").is_file():
+        copy_unique(src / "zlib/LICENSE", "zlib-LICENSE")
+    elif WINDOWS:
+        raise FileNotFoundError(f"missing zlib license: {src / 'zlib/LICENSE'}")
+    copy_unique(run / "sampler/upstream/LICENSE", "Klei.txt")
     tiny = (run / "sampler/upstream/src/app/scml/tinyxml.h").read_bytes()
     (dest / "TinyXML.txt").write_bytes(tiny[:tiny.index(b"*/") + 2])
-    shutil.copyfile(Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", dest / "Python.txt")
+    python_licenses = [
+        Path(sysconfig.get_path("stdlib")) / "LICENSE.txt",
+        Path(sys.base_prefix) / "LICENSE.txt",
+        Path(sys.prefix) / "LICENSE.txt",
+    ]
+    python_license = next((path for path in python_licenses if path.is_file()), None)
+    if python_license is None:
+        raise FileNotFoundError("Python license file not found")
+    copy_unique(python_license, "Python.txt")
     for package in ("pyinstaller", "pillow", "defusedxml"):
-        dist = metadata.distribution(package)
-        license_file, = [p for p in dist.files if p.name in ("LICENSE", "COPYING.txt")]
-        shutil.copyfile(dist.locate_file(license_file), dest / f"{package}.txt")
+        copy_unique(_package_license(package), f"{package}.txt")
 
 
 def freeze(run, output):
-    if (sys.platform, platform.machine()) != ("darwin", "arm64"):
+    if WINDOWS:
+        if platform.machine().lower() not in ("amd64", "x86_64"):
+            raise SystemExit("Windows x64 required")
+    elif (sys.platform, platform.machine()) != ("darwin", "arm64"):
         raise SystemExit("macOS arm64 required")
     output.mkdir()
     work = run / (output.name + "-work")
     work.mkdir()
-    subprocess.run([
-        sys.executable, "-m", "PyInstaller", "--onedir", "--target-arch", "arm64",
-        "--paths", CLI_ROOT / "src", "--additional-hooks-dir", HERE / "hooks",
-        "--specpath", work, "--workpath", work, "--distpath", work / "dist",
-        "--name", "dst-toolbox", CLI_ROOT / "bin/dst-toolbox",
-    ], cwd=CLI_ROOT, check=True)
+    command = [
+        sys.executable, "-m", "PyInstaller", "--onedir", "--noconfirm", "--noupx",
+    ]
+    if not WINDOWS:
+        command.extend(["--target-arch", "arm64"])
+    command.extend([
+        "--paths", str(CLI_ROOT / "src"), "--additional-hooks-dir", str(HERE / "hooks"),
+        "--specpath", str(work), "--workpath", str(work), "--distpath", str(work / "dist"),
+        "--name", "dst-toolbox", str(CLI_ROOT / "bin/dst-toolbox"),
+    ])
+    subprocess.run(command, cwd=CLI_ROOT, check=True)
     root = work / "dist/dst-toolbox"
     (root / "backend").mkdir()
     for tool in TOOLS:
-        target = root / "backend" / tool
-        shutil.copy(run / "backend" / tool, target)
-        # Strip local object paths from debug records on the staged copy only.
-        subprocess.run(["strip", "-S", target], check=True)
-        subprocess.run(["codesign", "--force", "--sign", "-", target], check=True)
+        source = run / "backend" / binary_name(tool)
+        target = root / "backend" / binary_name(tool)
+        if not source.is_file():
+            raise FileNotFoundError(f"missing native backend: {source}")
+        if WINDOWS:
+            shutil.copyfile(source, target)
+        else:
+            shutil.copy(source, target)
+            # Strip local object paths from debug records on the staged copy only.
+            subprocess.run(["strip", "-S", target], check=True)
+            subprocess.run(["codesign", "--force", "--sign", "-", target], check=True)
     notices(run, root / "licenses")
-    shutil.copyfile(HERE / "PREVIEW.md", root / "README.md")
+    preview = HERE / ("PREVIEW-windows.md" if WINDOWS else "PREVIEW.md")
+    shutil.copyfile(preview, root / "README.md")
     for name in ("scml/demo.scml", "scml/rig.scml", "scml/art/body.png", "scml/art/spark.png",
                  "animation/crystal.json", "animation/swap_crystal.json", "animation/dim.png",
                  "animation/lit.png", "animation/held.png"):
         target = root / "examples" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(CLI_ROOT / "examples" / name, target)
-    check_native(root)
+    check_native(root, (run, output))
     files, links = inventory(root)
+    source_archives = sorted(run.glob("*.tar.gz"))
+    if not source_archives:
+        raise ValueError("native source archives are missing from the run directory")
     manifest = {
-        "cli_version": __version__, "platform": "macos-arm64", "channel": "local-preview",
+        "cli_version": __version__, "platform": PLATFORM, "channel": "local-preview",
         "python": platform.python_version(),
         "packages": {d.name: d.version for d in metadata.distributions()},
-        "native_sources": {f.name: digest(f) for f in sorted(run.glob("*.tar.gz"))},
+        "native_sources": {f.name: digest(f) for f in source_archives},
         "sampler": json.loads((SAMPLER / "upstream.lock.json").read_text())["commit"],
         "files": files, "links": links,
     }
-    (root / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    (root / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     return root
 
 
+def _archive_zip(root, path):
+    with ZipFile(path, "x", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+        entries = [(ARCHIVE_ROOT + "/", root, True)]
+        for item in sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix()):
+            relative = item.relative_to(root).as_posix()
+            entries.append((f"{ARCHIVE_ROOT}/{relative}{'/' if item.is_dir() else ''}", item, item.is_dir()))
+        for name, item, is_dir in entries:
+            info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            mode = 0o40755 if is_dir else (0o100755 if item.suffix.lower() == ".exe" else 0o100644)
+            info.external_attr = (mode << 16) | (0x10 if is_dir else 0)
+            info.compress_type = ZIP_STORED if is_dir else ZIP_DEFLATED
+            data = b"" if is_dir else item.read_bytes()
+            archive.writestr(info, data, compress_type=info.compress_type,
+                             compresslevel=None if is_dir else 9)
+
+
 def archive(root, output):
-    path = output / (STEM + ".tar.gz")
-    with tarfile.open(path, "x:gz", format=tarfile.GNU_FORMAT) as tar:
-        for file in [root, *sorted(root.rglob("*"))]:
-            info = tar.gettarinfo(str(file), str(Path(STEM) / file.relative_to(root)))
-            info.uid = info.gid = 0
-            info.uname = info.gname = ""
-            if info.isfile():
-                with file.open("rb") as stream:
-                    tar.addfile(info, stream)
-            else:
-                tar.addfile(info)
+    path = output / (STEM + ARCHIVE_SUFFIX)
+    if WINDOWS:
+        _archive_zip(root, path)
+    else:
+        with tarfile.open(path, "x:gz", format=tarfile.GNU_FORMAT) as tar:
+            for file in [root, *sorted(root.rglob("*"))]:
+                info = tar.gettarinfo(str(file), str(Path(STEM) / file.relative_to(root)))
+                info.uid = info.gid = 0
+                info.uname = info.gname = ""
+                if info.isfile():
+                    with file.open("rb") as stream:
+                        tar.addfile(info, stream)
+                else:
+                    tar.addfile(info)
     (output / "SHA256SUMS").write_text(f"{digest(path)}  {path.name}\n")
     print(path)
 
