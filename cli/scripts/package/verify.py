@@ -219,7 +219,8 @@ def verify(output, run):
         assert call("assets", "catalog", mod, "--query", "idle")["total"] == 1
         assert call("assets", "audit", mod)["calls"] == 1
         (mod / "modmain.lua").write_text('Asset("ANIM", "absent.zip")', encoding="utf-8")
-        call("assets", "audit", mod, status=1, code="asset_issues")
+        assert call("assets", "audit", mod)["issues"][0]["code"] == "external_or_unknown"
+        call("assets", "audit", mod, "--strict-local", status=1, code="asset_issues")
         wiki = work / "knowledge/wiki"
         wiki.mkdir(parents=True)
         (wiki / "index.md").write_text("---\ntype: index\n---\n# Guide\n## One\nhello\n", encoding="utf-8")

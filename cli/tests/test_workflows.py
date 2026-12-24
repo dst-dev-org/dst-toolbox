@@ -50,7 +50,7 @@ RegisterInventoryItemAtlas("icon.xml","gear.tex")
         self.assertEqual(clean["issues"], [])
         main.write_text(example.replace("idle","oops").replace('"blade"', '"bad"').replace("gear.tex","wrong.tex")
                         + 'Asset("ANIM","anim/absent.zip")\nAsset("ANIM","anim/BLADE.zip")')
-        data = self.call("assets", "audit", self.mod, status=1)["data"]
+        data = self.call("assets", "audit", self.mod, "--strict-local", status=1)["data"]
         issues = {i["code"]: i["line"] for i in data["issues"]}
         self.assertEqual(issues["missing_asset"], 8)
         self.assertEqual(issues["missing_symbol"], 6)
@@ -73,9 +73,114 @@ RegisterInventoryItemAtlas("icon.xml","gear.tex")
         report = self.call("assets", "audit", self.mod)
         self.assertIn("external_or_unknown", report["warnings"])
         main.write_text('Asset("ANIM","missing.zip")\ninst.components.foo = obj')
-        data = self.call("assets", "audit", self.mod, status=1)["data"]
+        data = self.call("assets", "audit", self.mod, "--strict-local", status=1)["data"]
         self.assertEqual([i["code"] for i in data["issues"]], ["missing_asset","lua_partial"])
         self.assertIn("fullmoon-dst", self.call("assets", "audit", self.mod, status=2, backend=None)["message"])
+
+
+    def test_catalog_skips_unrelated_xml_and_per_file_limits(self):
+        (self.mod / "build.xml").write_text("<Build/>")
+        (self.mod / "broken.xml").write_text("<Atlas/>")
+        (self.mod / "large.xml").write_bytes(b" " * (1024 * 1024 + 1))
+        data = self.call("assets", "catalog", self.mod)["data"]
+        self.assertEqual(data["scanned"], 3)
+        issues = {i["path"]: i for i in data["issues"]}
+        self.assertEqual(issues["build.xml"]["code"], "non_atlas_xml")
+        self.assertEqual(issues["build.xml"]["severity"], "warning")
+        self.assertEqual(issues["broken.xml"]["code"], "invalid_atlas")
+        self.assertEqual(issues["broken.xml"]["severity"], "error")
+        self.assertEqual(issues["large.xml"]["code"], "limit_exceeded")
+        self.assertEqual(issues["large.xml"]["field"], "input_bytes")
+
+    @unittest.skipUnless(BACKEND and (Path(BACKEND) / PARSER).is_file(), "requires fullmoon-dst")
+    def test_partial_diagnostics_and_icon(self):
+        (self.mod / "modinfo.lua").write_text('icon_atlas = "icon.xml"\nicon = "bad.tex"')
+        (self.mod / "modmain.lua").write_text(
+            'inst.components.foo = obj\n'
+            'inst.AnimState:OverrideSymbol("hand","sword","absent")\n'
+            'inst.AnimState:SetBankAndPlayAnimation("hero", "idle")\n'
+            'inst.components.inventoryitem.atlasname = resolvefilepath("icon.xml")\n'
+            'inst.components.inventoryitem.imagename = "missing"\n'
+            'RegisterInventoryItemAtlas(GLOBAL.resolvefilepath("icon.xml"), "gear.tex")')
+        data = self.call("assets", "audit", self.mod, status=1)["data"]
+        self.assertEqual(data["calls"], 3)
+        self.assertEqual(data["errors"], 3)
+        self.assertEqual({i["target"] for i in data["issues"] if "target" in i},
+                         {"absent", "missing.tex", "bad.tex"})
+        partial = next(i for i in data["issues"] if i["code"] == "lua_partial")
+        self.assertIn({"code": "direct-component-write", "line": 1}, partial["diagnostics"])
+
+    @unittest.skipUnless(BACKEND and (Path(BACKEND) / PARSER).is_file(), "requires fullmoon-dst")
+    def test_external_open_bank_and_strict_mode(self):
+        (self.mod / "modmain.lua").write_text(
+            'env.Asset("ANIM", resolvefilepath("anim/base.zip"))\n'
+            'inst.AnimState:SetBankAndPlayAnimation("hero", "vanilla_idle")\n'
+            'inst.AnimState:PlayAnimation("idle")\n'
+            'inst.AnimState:SetBuild("swap_spear")\n'
+            'inst.AnimState:SetBank("wilson")\n'
+            'RegisterInventoryItemAtlas("images/items.xml", "spear.tex")')
+        args = ("assets", "audit", self.mod)
+        default = self.call(*args)["data"]
+        self.assertEqual(default["issue_count"], 5)
+        self.assertEqual({i["code"] for i in default["issues"]}, {"external_or_unknown"})
+        strict = self.call(*args, "--strict-local", status=1)["data"]
+        self.assertTrue(strict["strict_local"])
+        self.assertEqual(strict["errors"], 5)
+        self.assertEqual({i["code"] for i in strict["issues"]},
+                         {"missing_asset", "missing_animation", "missing_bank", "missing_build"})
+        (self.cwd / "base.json").write_text(json.dumps({
+            "version": 1, "paths": ["anim/base.zip"], "banks": {"hero": ["vanilla_idle"], "wilson": ["idle"]},
+            "builds": {"swap_spear": ["swap_spear"]}, "atlases": {"images/items.xml": ["spear.tex"]}}))
+        resolved = self.call(*args, "--strict-local", "--vanilla-manifest", "base.json")["data"]
+        self.assertEqual(resolved["issues"], [])
+        self.assertEqual(resolved["sources"][1]["source"], "vanilla")
+        self.assertEqual(resolved["sources"][1]["hits"], 5)
+
+    @unittest.skipUnless(BACKEND and (Path(BACKEND) / PARSER).is_file(), "requires fullmoon-dst")
+    def test_extra_mod_is_explicit_and_local_wins(self):
+        for name in ("one", "two"):
+            (self.cwd / name).mkdir()
+        (self.cwd / "one" / "other.zip").write_bytes(complete())
+        (self.cwd / "one" / "modmain.lua").write_text('Asset("ANIM","absent.zip")')
+        (self.cwd / "two" / "extra.tex").write_bytes(tex())
+        (self.cwd / "two" / "icon.xml").write_text((self.mod / "icon.xml").read_text()
+            .replace("gear.tex", "extra.tex").replace("icon.tex", "extra.tex"))
+        (self.mod / "modmain.lua").write_text(
+            'GLOBAL.Asset("ANIM", "other.zip")\nAsset("IMAGE", "extra.tex")\n'
+            'RegisterInventoryItemAtlas("icon.xml", "extra.tex")')
+        args = ("assets", "audit", self.mod, "--strict-local")
+        self.assertEqual(self.call(*args, status=1)["data"]["errors"], 3)
+        data = self.call(*args, "--extra-mod", "one", "--extra-mod", "two", status=1)["data"]
+        self.assertEqual([i["code"] for i in data["issues"]], ["missing_element"])
+        self.assertEqual(data["issues"][0]["source"], "local")
+        self.assertEqual([(s["source"], s["hits"]) for s in data["sources"]],
+                         [("local", 1), ("extra-mod:1", 1), ("extra-mod:2", 1)])
+        self.assertEqual(data["lua_files"], 1)
+
+    @unittest.skipUnless(BACKEND and (Path(BACKEND) / PARSER).is_file(), "requires fullmoon-dst")
+    def test_manifest_validation_and_dynamic_wrapper(self):
+        args = ("assets", "audit", self.mod, "--strict-local")
+        (self.mod / "modmain.lua").write_text(
+            'local function resolvefilepath(x) return "icon.xml" end\n'
+            'Asset("ATLAS",resolvefilepath("fake.xml"))\n'
+            'Asset("ATLAS",GLOBAL.resolvefilepath(prefix .. "x.xml"))')
+        self.assertEqual(self.call(*args)["warnings"], ["dynamic_reference"])
+        for raw in ('{"version":1,"paths":["../x"]}', '{"version":1,"banks":{"a":"bad"}}',
+                    '{"version":1,"version":1}', '{"version":true}', '{"version":1,"typo":1}'):
+            with self.subTest(raw=raw):
+                (self.cwd / "invalid.json").write_text(raw)
+                result = self.call(*args, "--vanilla-manifest", "invalid.json", status=2)
+                self.assertEqual(result["code"], "invalid_manifest")
+
+    @unittest.skipUnless(BACKEND and (Path(BACKEND) / PARSER).is_file(), "requires fullmoon-dst")
+    def test_referenced_non_atlas_and_large_lua(self):
+        (self.mod / "build.xml").write_text("<Build/>")
+        (self.mod / "large.lua").write_bytes(b" " * (2 * 1024 * 1024 + 1))
+        (self.mod / "modmain.lua").write_text('Asset("ATLAS","build.xml")')
+        data = self.call("assets", "audit", self.mod, status=1)["data"]
+        self.assertEqual(data["errors"], 1)
+        self.assertEqual(data["issues"][0]["code"], "unverified_atlas")
+        self.assertEqual({i["code"] for i in data["issues"]}, {"limit_exceeded", "non_atlas_xml", "unverified_atlas"})
 
 
 class Pictures(ConversionCase):

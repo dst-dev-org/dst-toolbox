@@ -6,6 +6,10 @@ from .assets.anim import DIRECTIONS
 def scan_commands(sub):
     audit = sub.add_parser("audit", help="静态检查模组美术资源和 Lua 字面引用")
     audit.add_argument("file", metavar="MOD")
+    audit.add_argument("--extra-mod", metavar="DIR", action="append", default=[],
+                       help="补充参照模组的资源，可重复，不扫描其 Lua")
+    audit.add_argument("--vanilla-manifest", metavar="FILE", help="原版资源参照清单（JSON v1）")
+    audit.add_argument("--strict-local", action="store_true", help="未在本地或指定参照中找到的静态引用视为错误")
     catalog = sub.add_parser("catalog", help="列出和检索本地美术资源")
     catalog.add_argument("file", metavar="DIR")
     catalog.add_argument("--kind", choices=("anim", "build", "combined", "atlas", "texture"))

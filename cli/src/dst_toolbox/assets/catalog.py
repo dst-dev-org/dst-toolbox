@@ -1,5 +1,6 @@
 """Read-only mod inventory. Keep only searchable summaries, never pixel buffers."""
 
+from dataclasses import dataclass
 from pathlib import Path
 import os
 import unicodedata
@@ -17,18 +18,34 @@ def key(name):
     return unicodedata.normalize("NFC", name).casefold()
 
 
-def files(root):
+@dataclass
+class Budget:
+    """One aggregate limit across the target and all explicit reference mods."""
+    visited: int = 0
+    entries: int = 0
+    bytes: int = 0
+    records: int = 0
+
+    def charge(self, path, maximum):
+        size = path.stat().st_size
+        # Skip a single oversized file before opening or charging it.
+        limit(size, maximum, "input_bytes")
+        self.bytes += size
+        limit(self.bytes, 1024 ** 3, "catalog_bytes")
+
+
+def files(root, budget=None):
+    budget = budget or Budget()
     if is_link(root) or not root.is_dir():
         raise Problem("input_unavailable", "需要普通输入目录", status=2)
     paths = {}
     stack = [root]
-    visited = 0
     while stack:
         directory = stack.pop()
         with os.scandir(directory) as entries:
             for entry in entries:
-                visited += 1
-                limit(visited, 50000, "directory_entries")
+                budget.visited += 1
+                limit(budget.visited, 50000, "directory_entries")
                 if entry.name.startswith("."):
                     continue
                 path = Path(entry.path)
@@ -47,12 +64,26 @@ def files(root):
     return dict(sorted(paths.items()))
 
 
-def summarize(path):
+def summarize(path, budget):
     if path.suffix.lower() == ".xml":
+        # Preflight the page as well: many XML files can reuse the same large TEX.
+        budget.charge(path, 1024 * 1024)
+        raw = read_bytes(path, 1024 * 1024)
+        try:
+            texture, _ = xmlio.parse(raw)
+        except Problem as error:
+            if error.code == "invalid_atlas" and xmlio.xml_reader()(raw, forbid_dtd=True).tag != "Atlas":
+                return None, ["non_atlas_xml"]
+            raise
+        page = path.with_name(texture)
+        if not is_link(page) and page.is_file():
+            budget.charge(page, 64 * 1024 * 1024)
+        budget.charge(path, 1024 * 1024)
         data, warnings = xmlio.inspect(path)
         return {"kind": "atlas", "texture": data["texture"],
                 "elements": [e["name"] for e in data["elements"]],
                 "policy": data["detected_policy"]}, warnings
+    budget.charge(path, 64 * 1024 * 1024)
     warnings = []
     if path.suffix.lower() == ".tex":
         _, data = read_binary(read_bytes(path), False, warnings, "ktex")
@@ -75,26 +106,32 @@ def summarize(path):
     return result, warnings
 
 
-def inventory(root, paths):
+def inventory(root, paths, budget=None):
+    budget = budget or Budget()
     items, issues = [], []
-    size = records = 0
     for name in paths.values():
         path = root / name
         if path.suffix.lower() not in SUFFIXES:
             continue
-        size += path.stat().st_size
-        limit(size, 1024 ** 3, "catalog_bytes")
-        limit(len(items) + len(issues) + 1, 10000, "catalog_entries")
+        budget.entries += 1
+        limit(budget.entries, 10000, "catalog_entries")
         try:
-            info, warnings = summarize(path)
+            info, warnings = summarize(path, budget)
         except Problem as error:
-            if error.code in {"limit_exceeded", "missing_defusedxml"}:
+            field = error.context.get("field")
+            if error.code == "missing_defusedxml" or field == "catalog_bytes":
                 raise
             severity = "error" if error.status == 1 or error.code == "missing_texture" else "warning"
-            issues.append({"path": name, "code": error.code, "severity": severity})
+            issue = {"path": name, "code": error.code, "severity": severity}
+            if error.code == "limit_exceeded":
+                issue["field"] = field
+            issues.append(issue)
             continue
-        records += sum(len(info.get(k, [])) for k in ("animations", "symbols", "elements"))
-        limit(records, 100000, "catalog_records")
+        if info is None:
+            issues.append({"path": name, "code": warnings[0], "severity": "warning"})
+            continue
+        budget.records += sum(len(info.get(k, [])) for k in ("animations", "symbols", "elements"))
+        limit(budget.records, 100000, "catalog_records")
         items.append({"path": name, **info})
         for code in dict.fromkeys(warnings):
             issues.append({"path": name, "code": code,
