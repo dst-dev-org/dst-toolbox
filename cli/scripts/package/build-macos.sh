@@ -2,22 +2,58 @@
 # Build and test a local preview without installing anything globally.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-run="${1:?Supply a new absolute build directory}"
+if [[ $# -lt 1 || $# -gt 2 || ( $# == 2 && "$2" != --preflight-only ) ]]; then
+  echo "Usage: build-macos.sh /absolute/new/run [--preflight-only]" >&2
+  exit 2
+fi
+run="$1"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo "Requires macOS arm64" >&2; exit 2; }
-[[ "$run" == /* && "$run" != *[[:space:],]* && ! -e "$run" && ! -L "$run" ]] || {
-  echo "Use a new absolute build path without commas or whitespace" >&2
+
+directory_failed() {
+  echo "preflight_directory_failed: $1" >&2
   exit 2
 }
+
+[[ "$run" == /* && "$run" != *[[:space:],]* && ! -e "$run" && ! -L "$run" ]] ||
+  directory_failed "Use a new absolute build path without commas or whitespace"
+# Permit the system-owned /tmp and /var aliases, never aliases inside them.
+parent="$(dirname "$run")"
+while [[ "$parent" != / ]]; do
+  if [[ -L "$parent" ]]; then
+    [[ ( "$parent" == /tmp || "$parent" == /var ) && "$(readlink "$parent")" == "private$parent" ]] ||
+      directory_failed "Linked parent directory"
+  fi
+  parent="$(dirname "$parent")"
+done
+mkdir "$run" && mkdir "$run/tmp" || directory_failed "Cannot create run or tmp directory"
+probe="$run/tmp/write-probe"
+( set -C; printf '%s' writable > "$probe" ) &&
+  [[ "$(cat "$probe")" == writable ]] && mv "$probe" "$probe.moved" && rm "$probe.moved" ||
+  directory_failed "Cannot write, read, rename or remove a test file"
+
+export MACOSX_DEPLOYMENT_TARGET=11.0 TMPDIR="$run/tmp" UV_CACHE_DIR="$run/cache"
+export PYTHONDONTWRITEBYTECODE=1 PYINSTALLER_CONFIG_DIR="$run/pyinstaller"
+uv="${UV:-uv}"
+python="$run/env/bin/python"
+"$uv" venv --python "${PYTHON:-python3.13}" "$run/env" &&
+  "$python" -I -c '
+import os, platform, sys
+sys.exit(sys.version_info[:2] != (3, 13) or platform.machine() != "arm64"
+         or not os.path.samefile(sys.prefix, sys.argv[1]))
+' "$run/env" || {
+    echo "preflight_uv_failed: Cannot create or launch the Python 3.13 arm64 environment" >&2
+    exit 2
+  }
+if [[ $# == 2 ]]; then
+  echo "preflight_ok: Kept the probe directory. Use a different new path for the full build."
+  exit 0
+fi
+
 export CMAKE="${CMAKE:-cmake}"
 "$CMAKE" --version
 export SDKROOT="$(xcrun --show-sdk-path)"
-mkdir "$run"
-mkdir "$run/tmp" "$run/backend"
-export MACOSX_DEPLOYMENT_TARGET=11.0 TMPDIR="$run/tmp" UV_CACHE_DIR="$run/cache"
-export PYTHONDONTWRITEBYTECODE=1 PYINSTALLER_CONFIG_DIR="$run/pyinstaller"
-uv venv --python "${PYTHON:-python3.13}" "$run/env"
-python="$run/env/bin/python"
-uv pip install --python "$python" --only-binary :all: --require-hashes -r "$here/requirements-macos.txt"
+mkdir "$run/backend"
+"$uv" pip install --python "$python" --only-binary :all: --require-hashes -r "$here/requirements-macos.txt"
 
 cd "$here/../.."
 native/scml/build-macos.sh "$run"

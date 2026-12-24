@@ -5,6 +5,9 @@ Build, test and package the Windows x64 CLI in a new directory.
 .DESCRIPTION
 Use -NativeRun to reuse a trusted ktech, krane and SCML build of this revision.
 The Lua parser, locked Python environment and runtime are always built afresh.
+.PARAMETER PreflightOnly
+Check directory operations and the real uv environment. The probe directory is
+kept. Choose a different new path for the full build.
 #>
 [CmdletBinding()]
 param(
@@ -12,7 +15,8 @@ param(
     [string]$NativeRun = $env:DST_NATIVE_RUN,
     [string]$Uv = $env:UV,
     [string]$Python = $env:PYTHON,
-    [string]$SourceCache = $env:DST_SOURCE_CACHE
+    [string]$SourceCache = $env:DST_SOURCE_CACHE,
+    [switch]$PreflightOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -28,29 +32,66 @@ function Invoke-Checked {
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'X64') {
     throw 'Windows x64 is required.'
 }
-if (-not [IO.Path]::IsPathFullyQualified($Run)) { throw 'Supply an absolute build directory.' }
-$Run = [IO.Path]::GetFullPath($Run)
-if (Test-Path -LiteralPath $Run) { throw "Run directory already exists: $Run" }
-if (-not $NativeRun -and $Run -match '[\s,]') { throw 'Use a native build path without spaces or commas.' }
-if (-not $Uv) { $Uv = (Get-Command uv.exe).Source }
-if (-not $Python) { $Python = '3.13' }
-$cli = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
-$ktech = Join-Path $cli 'scripts\ktech'
-$null = Get-Command cargo.exe
+try {
+    if (-not [IO.Path]::IsPathFullyQualified($Run)) { throw 'Supply an absolute build directory.' }
+    $Run = [IO.Path]::GetFullPath($Run)
+    if (-not $NativeRun -and $Run -match '[\s,]') { throw 'Use a native build path without spaces or commas.' }
+    if (Test-Path -LiteralPath $Run) { throw 'Use a new build directory.' }
+    for ($dir = [IO.DirectoryInfo]::new($Run); $null -ne $dir; $dir = $dir.Parent) {
+        $attributes = $dir.Attributes
+        if ([int]$attributes -ne -1 -and ($attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Build paths cannot contain links or junctions.'
+        }
+    }
+    New-Item -ItemType Directory -Path $Run | Out-Null
+    $tmp = Join-Path $Run 'tmp'
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+    $probe = Join-Path $tmp 'write-probe'
+    [IO.File]::WriteAllText($probe, 'writable')
+    if ([IO.File]::ReadAllText($probe) -cne 'writable') { throw 'Read-back mismatch.' }
+    [IO.File]::Move($probe, "$probe.moved")
+    [IO.File]::Delete("$probe.moved")
+} catch {
+    throw "preflight_directory_failed: $($_.Exception.Message)"
+}
 
-New-Item -ItemType Directory -Path $Run | Out-Null
-$env:TEMP = Join-Path $Run 'tmp'
-New-Item -ItemType Directory -Path $env:TEMP | Out-Null
-$env:TMP = $env:TEMP
-$env:TMPDIR = $env:TEMP
+# A probe can be followed by a full build in the same PowerShell process.
+$previous = @{}
+foreach ($name in 'TEMP', 'TMP', 'TMPDIR', 'UV_CACHE_DIR', 'UV_NO_CONFIG', 'PYTHONDONTWRITEBYTECODE', 'PYINSTALLER_CONFIG_DIR') {
+    $previous[$name] = [Environment]::GetEnvironmentVariable($name)
+}
+$env:TEMP = $tmp
+$env:TMP = $tmp
+$env:TMPDIR = $tmp
 if (-not $env:UV_CACHE_DIR) { $env:UV_CACHE_DIR = Join-Path $Run 'uv-cache' }
 $env:UV_NO_CONFIG = '1'
 $env:PYTHONDONTWRITEBYTECODE = '1'
 $env:PYINSTALLER_CONFIG_DIR = Join-Path $Run 'pyinstaller'
 $envDir = Join-Path $Run 'env'
-Invoke-Checked $Uv @('venv', '--python', $Python, $envDir)
 $venvPython = Join-Path $envDir 'Scripts\python.exe'
-Invoke-Checked $venvPython @('-c', 'import sys; sys.exit(sys.version_info[:2] != (3, 13) or sys.maxsize < 2**32)')
+try {
+    if (-not $Uv) { $Uv = (Get-Command uv.exe).Source }
+    if (-not $Python) { $Python = '3.13' }
+    Invoke-Checked $Uv @('venv', '--python', $Python, $envDir)
+    $check = 'import os, sys; sys.exit(sys.version_info[:2] != (3, 13) or sys.maxsize < 2**32 or not os.path.samefile(sys.prefix, sys.argv[1]))'
+    Invoke-Checked $venvPython @('-I', '-c', $check, $envDir)
+} catch {
+    throw "preflight_uv_failed: $($_.Exception.Message)"
+} finally {
+    if ($PreflightOnly) {
+        foreach ($name in $previous.Keys) {
+            Set-Item -LiteralPath "Env:$name" -Value $previous[$name]
+        }
+    }
+}
+if ($PreflightOnly) {
+    Write-Output 'preflight_ok: Kept the probe directory. Use a different new path for the full build.'
+    return
+}
+
+$cli = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+$ktech = Join-Path $cli 'scripts\ktech'
+$null = Get-Command cargo.exe
 Invoke-Checked $Uv @(
     'pip', 'install', '--python', $venvPython, '--only-binary', ':all:', '--require-hashes',
     '-r', (Join-Path $PSScriptRoot 'requirements-windows.txt')

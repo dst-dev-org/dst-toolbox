@@ -46,7 +46,7 @@ $env:GIT_BASH = 'C:\Program Files\Git\bin\bash.exe'
 $env:CMAKE = 'C:\tools\python313\Scripts\cmake.exe'
 $env:NINJA = 'C:\tools\python313\Scripts\ninja.exe'
 $env:DST_SOURCE_CACHE = 'D:\dst-cache'   # 可选：ktools/libpng/ImageMagick/zlib 四个 .tar.gz
-$run = 'D:\dst-build\integration'
+$run = Join-Path (Get-Location) ('build-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 rustup toolchain install 1.99.0-x86_64-pc-windows-gnu --profile minimal
 .\scripts\package\build-windows.ps1 -Run $run
 ```
@@ -56,6 +56,29 @@ rustup toolchain install 1.99.0-x86_64-pc-windows-gnu --profile minimal
 [打包脚本](scripts/package/build-windows.ps1)按[依赖锁](scripts/package/requirements-windows.txt)安装，执行 196 组 mip、135 个图集元素、[完整测试](scripts/package/test-windows.ps1)、[合成 QA](scripts/package/qa_windows.py)和[归档验证](scripts/package/verify.py)。运行包在 `$run\output`，另查 `$run\qa.json` 和 `$run\verify\verified.json`。超时会终止 Windows Job 内的后端和子进程，无法绑定时返回 `backend_job_unavailable`，退出 2。
 
 按[随包说明](scripts/package/PREVIEW-windows.md)执行双向 `selftest`。旧版 [make_exchange.py](scripts/package/make_exchange.py) 仅复现三后端时期的交换样本，格式不同，不能传给 `selftest --compare`。
+
+## 通过 Git 做跨端验收
+
+在可信工具仓的 `cli/` 目录执行，使用 Python 3.11 以上版本。需有 `origin` 和 Git 提交身份。先把待测提交推到 `integration/cross-platform`。脚本从该分支固定源码，构建目录选工作区内已有可写父目录下的新路径，不含空白和逗号。
+
+```sh
+python3 scripts/package/handoff.py mac --work /absolute/path/mac-run
+python3 scripts/package/handoff.py status
+```
+
+```powershell
+python scripts/package/handoff.py windows --work D:\Code\qa-run
+```
+
+```sh
+python3 scripts/package/handoff.py finish --completed /absolute/path/mac-run
+```
+
+每次命令主动同步一次。Mac 发布任务后 Windows 才执行，状态为 `waiting_mac` 时用原 Mac 目录反向比对，只有 `matched` 表示双向通过。独立的 `qa/cross-platform` 分支只保存任务摘要和自制样本。不会切换当前分支、强推或上传运行包与原始日志。并发推送被拒时重新查状态。
+
+- `mac` 默认使用远端集成分支最新提交，也可用 `--revision` 指定完整祖先提交。替换未结束的任务需要显式传 `--replace` 和当前 QA 提交号。
+- 已完成构建时，将 `--work` 换为 `--completed`，指向含原始 `src/` 和 `build/` 的可信验收目录。脚本核对源码、归档与安装目录，重新运行自检。失败时检查本地日志，修正环境后用新目录重试。Windows 和 Mac 反向检查失败只回传阶段和错误码。
+- 两端构建入口先测试目录写读、改名、删除及真实 uv 虚拟环境。单独探测可用 `scripts/package/build-macos.sh "$probe" --preflight-only` 或 `.\scripts\package\build-windows.ps1 -Run $probe -PreflightOnly`。探测目录保留，正式构建另选新路径。目录操作失败为 `preflight_directory_failed`，环境创建或启动失败为 `preflight_uv_failed`。
 
 ## 用自制样例验证转换
 
