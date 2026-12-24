@@ -4,6 +4,10 @@
 #include <stdexcept>
 #include <sstream>
 #include <cctype>
+#include <cstdio>
+#ifdef __linux__
+#include <fcntl.h>
+#endif
 #include "sampler.inc"
 
 namespace fs = std::filesystem;
@@ -126,6 +130,21 @@ static int check_animations(s_data& data) {
     return filtered;
 }
 
+// Both names live on one volume. Unlike filesystem::rename on POSIX,
+// these primitives refuse an existing destination, including a dangling link.
+static void publish_new(const fs::path& from, const fs::path& to) {
+#ifdef _WIN32
+    require(_wrename(from.c_str(), to.c_str()) == 0, "stage_publish_failed");
+#elif defined(__APPLE__)
+    require(renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0, "stage_publish_failed");
+#elif defined(__linux__)
+    require(renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0,
+            "stage_publish_failed");
+#else
+#error "This platform needs an exclusive rename primitive"
+#endif
+}
+
 static int convert(const fs::path& input, const fs::path& stage) {
     require(fs::is_regular_file(input) && fs::file_size(input) <= 1024 * 1024, "invalid_input");
     require(!fs::is_symlink(stage) && fs::is_directory(stage) && fs::is_empty(stage),
@@ -147,13 +166,15 @@ static int convert(const fs::path& input, const fs::path& stage) {
 
     // A single invocation owns this private stage. Publish no files if all clips vanished.
     auto work = stage / ".sampling";
+    const fs::path outputs[] = {stage / "build.xml", stage / "animation.xml", stage / "images.lst"};
+    size_t published = 0;
     require(fs::create_directory(work), "stage_busy");
     // The caller runs this tool with its working directory at the stage. Keep
     // these paths relative: Windows filesystem::path is wide, while the pinned
     // sampler uses narrow C paths. ASCII relative paths work under Unicode
     // working directories without lossy path conversion.
-    const string work_arg = work.string();
     try {
+        const string work_arg = work.string();
         char** paths = nullptr;
         int count = 0;
         build_scml(data, paths, count, work_arg.c_str());
@@ -170,11 +191,15 @@ static int convert(const fs::path& input, const fs::path& stage) {
         for (int i = 0; i < count; ++i) list << paths[i] << '\n';
         list.close();
         require(list.good(), "image_list_failed");
-        for (auto file : {"build.xml", "animation.xml", "images.lst"})
-            fs::create_hard_link(work / file, stage / file);
+        for (const auto& file : outputs) {
+            publish_new(work / file.filename(), file);
+            ++published;
+        }
         fs::remove_all(work);
     } catch (...) {
-        fs::remove_all(work);
+        std::error_code ignored;
+        while (published) fs::remove(outputs[--published], ignored);
+        fs::remove_all(work, ignored);
         throw;
     }
     // A mixed clip is evidence only; the process must report the filtered input.

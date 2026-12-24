@@ -1,31 +1,34 @@
 '''Apply the repository's exact unified diffs without a POSIX patch executable.'''
 
 import argparse
+import re
 from pathlib import Path
 
 
 def parse_hunk(lines, index, relative):
-    header = lines[index].split(b"@@", 2)[1].decode("ascii").strip()
-    old_spec, _new_spec = header.split()
-    old_start = int(old_spec[1:].split(",")[0])
+    header = re.fullmatch(rb"@@ -([0-9]+)(?:,([0-9]+))? \+[0-9]+(?:,([0-9]+))? @@(?: .*)?", lines[index])
+    if not header:
+        raise SystemExit(f"invalid hunk header in {relative}")
+    old_start = int(header[1])
+    old_count, new_count = int(header[2] or 1), int(header[3] or 1)
     index += 1
     changes = []
     while index < len(lines):
         line = lines[index]
         if line.startswith(b"@@ ") or line.startswith(b"--- "):
             break
-        if not line:
-            index += 1
-            continue
+        if not line and index == len(lines) - 1:
+            break
         if line[:1] == b"\\":
             raise SystemExit(f"no-newline marker is not supported in {relative}")
         tag, text = line[:1], line[1:]
         if tag not in (b" ", b"+", b"-"):
-            break
+            raise SystemExit(f"invalid hunk body in {relative}")
         changes.append((tag, text))
         index += 1
-    if not changes:
-        raise SystemExit(f"empty hunk in {relative}")
+    counts = (sum(tag != b"+" for tag, _ in changes), sum(tag != b"-" for tag, _ in changes))
+    if not old_count or counts != (old_count, new_count):
+        raise SystemExit(f"hunk line count mismatch in {relative} near line {old_start}")
     return old_start, changes, index
 
 
@@ -41,6 +44,8 @@ def apply(root, patch_path, strip=1):
         if not lines[index].startswith(b"--- "):
             index += 1
             continue
+        if index + 1 == len(lines) or not lines[index + 1].startswith(b"+++ "):
+            raise SystemExit("missing new file header")
         old_header = lines[index][4:].split(b"\t", 1)[0].decode("utf-8")
         new_header = lines[index + 1][4:].split(b"\t", 1)[0].decode("utf-8")
         if old_header == "/dev/null" or new_header == "/dev/null":
@@ -63,14 +68,15 @@ def apply(root, patch_path, strip=1):
         while index < len(lines) and lines[index].startswith(b"@@ "):
             old_start, changes, index = parse_hunk(lines, index, relative)
             old = [text for tag, text in changes if tag in (b" ", b"-")]
-            expected = max(0, old_start - 1)
             candidates = []
             for start in range(cursor, len(document) - len(old) + 1):
                 if content[start:start + len(old)] == old:
                     candidates.append(start)
             if not candidates:
                 raise SystemExit(f"context not found in {relative} near line {old_start}")
-            start = min(candidates, key=lambda value: abs(value - expected))
+            if len(candidates) != 1:
+                raise SystemExit(f"ambiguous context in {relative} near line {old_start}")
+            start = candidates[0]
             output.extend(document[cursor:start])
             for tag, text in changes:
                 if tag == b" ":

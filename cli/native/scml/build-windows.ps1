@@ -64,6 +64,7 @@ Write-Host 'Verified 16 locked ds_mod_tools files.'
 & $Python (Join-Path $sampler 'apply_patch.py') $sampler (Join-Path $PSScriptRoot 'animation.patch')
 if ($LASTEXITCODE -ne 0) { throw 'Applying animation.patch failed.' }
 $cmakeArgs = @(
+    "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=$Run=winbuild",
     '-S', $sampler, '-B', (Join-Path $Run 'scml-build'), '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
     "-DCMAKE_C_COMPILER=$mingwBin\gcc.exe", "-DCMAKE_CXX_COMPILER=$mingwBin\g++.exe",
     "-DCMAKE_MAKE_PROGRAM=$Ninja", '-DCMAKE_EXE_LINKER_FLAGS=-static', "-DPython3_EXECUTABLE=$Python"
@@ -77,7 +78,8 @@ $objdump = Join-Path $mingwBin 'objdump.exe'
 $format = @(& $objdump -f $built)
 if ($LASTEXITCODE -ne 0 -or -not ($format -match 'file format pei-x86-64')) { throw 'klei-scml-stage.exe is not an x64 Windows PE.' }
 $imports = @(& $objdump -p $built | Select-String -Pattern 'DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-$allowed = '^(KERNEL32|KERNELBASE|api-ms-win-.*|ucrtbase|msvcrt)\.dll$'
+if ($LASTEXITCODE -ne 0 -or $imports.Count -eq 0) { throw "Cannot read PE imports: $built" }
+$allowed = '^(KERNEL32|KERNELBASE|api-ms-win-[a-z0-9-]+|ucrtbase|msvcrt)\.dll$'
 foreach ($dll in $imports) { if ($dll -notmatch $allowed) { throw "Unexpected runtime DLL $dll in klei-scml-stage.exe" } }
 Copy-Item -LiteralPath $built -Destination (Join-Path $Run 'backend\klei-scml-stage.exe') -Force
 Write-Host "Built backend/klei-scml-stage.exe in $Run"

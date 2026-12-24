@@ -27,12 +27,13 @@ fetch_source libpng pnggroup/libpng/tar.gz/refs/tags/v1.6.56 \
   41d74ffe235cb7e8bab40bcad2167f7bb25edbf2231dcfff57ccf4305dc0bfae
 fetch_source ImageMagick ImageMagick/ImageMagick/tar.gz/refs/tags/7.1.2-18 \
   2db8a1f9bac19831c76574e4fd514ecb80a71a49911ee5dc8c1f3fb6d9d550df
-(cd src/ktools && patch -f -F 0 -p1 < "$here/exact-mips.patch")
-(cd src/ktools && patch -f -F 0 -p1 < "$here/low-alpha.patch")
+env/bin/python -B "$here/../package/apply_patch.py" src/ktools "$here/exact-mips.patch" "$here/low-alpha.patch"
 
 export P="$RUN/tools"
 export PATH="$RUN/env/bin:$P/bin:$PATH"
 export PKG_CONFIG_PATH="$P/lib/pkgconfig"
+export CFLAGS="-O2 -ffile-prefix-map=$RUN=macbuild"
+export CXXFLAGS="$CFLAGS"
 export CPPFLAGS="-I$P/include"
 
 export LDFLAGS="-L$P/lib"
@@ -51,7 +52,7 @@ pkg-config --modversion zlib libpng
     --without-{jpeg,bzlib,lzma,zstd,xml,tiff,webp,heic,raw,openjp2,lcms,pango,fontconfig,freetype,djvu,jbig,openexr,fftw,gslib,gvc,lqr,raqm,rsvg,wmf,jxl,zip} && make -j8 && make install DESTDIR="$RUN/stage") > magick.log 2>&1
 cp -R stage/dst-toolbox/. "$P/"
 grep -E 'PNG +--with-png=yes[[:space:]]+yes' magick.log
-"$CMAKE" -S src/ktools -B build -DCMAKE_CXX_FLAGS="-I$P/include/ImageMagick-7" \
+"$CMAKE" -S src/ktools -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="$CXXFLAGS -I$P/include/ImageMagick-7" \
   -DImageMagick_MagickCore_INCLUDE_DIR="$P/include/ImageMagick-7" -DImageMagick_MagickWand_INCLUDE_DIR="$P/include/ImageMagick-7" \
   -DImageMagick_Magick++_INCLUDE_DIR="$P/include/ImageMagick-7" -DCMAKE_OSX_ARCHITECTURES=arm64 -DDISABLE_CPU_EXTENSIONS=ON \
   -DBUNDLED_DEPENDENCIES=OFF -DBUILD_SQUISH_WITH_OPENMP=OFF -DBUILD_SQUISH_WITH_SSE2=OFF \

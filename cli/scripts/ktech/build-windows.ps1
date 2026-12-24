@@ -107,7 +107,8 @@ function Assert-SystemPe([string]$path) {
     $format = @(& $objdump -f $path)
     if ($LASTEXITCODE -ne 0 -or -not ($format -match 'file format pei-x86-64')) { throw "Not an x64 Windows PE: $path" }
     $imports = @(& $objdump -p $path | Select-String -Pattern 'DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
-    $allowed = '^(KERNEL32|KERNELBASE|USER32|GDI32|ADVAPI32|SHELL32|COMDLG32|COMCTL32|ole32|OLEAUT32|WS2_32|WINMM|bcrypt|msvcrt|ucrtbase|urlmon|api-ms-win-).*\.dll$'
+    if ($LASTEXITCODE -ne 0 -or $imports.Count -eq 0) { throw "Cannot read PE imports: $path" }
+    $allowed = '^(KERNEL32|KERNELBASE|USER32|GDI32|ADVAPI32|SHELL32|COMDLG32|COMCTL32|ole32|OLEAUT32|WS2_32|WINMM|bcrypt|msvcrt|ucrtbase|urlmon|api-ms-win-[a-z0-9-]+)\.dll$'
     foreach ($dll in $imports) { if ($dll -notmatch $allowed) { throw "Unexpected runtime DLL $dll in $path" } }
 }
 
@@ -158,12 +159,14 @@ Copy-Item -LiteralPath (Join-Path $im 'MagickCore\.libs\libMagickCore-7.Q16HDRI.
 
 Write-Host 'Configuring ktools'
 $stdLibs = @("$tools\lib\libpng16.a", "$tools\lib\libz.a", '-lm', '-lpthread', '-lurlmon', '-lws2_32', '-lgdi32', '-luser32', '-lole32', '-loleaut32', '-luuid', '-lbcrypt') -join ' '
+# Native Ninja and MSYS paths can spell this directory with different separators.
+$map = "-ffile-prefix-map=$runArg=winbuild -ffile-prefix-map=$Run=winbuild"
 $cmakeArgs = @(
     '-S', (Join-Path $srcRoot 'ktools'), '-B', (Join-Path $Run 'ktools-build'), '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
     "-DCMAKE_C_COMPILER=$mingwBin\gcc.exe", "-DCMAKE_CXX_COMPILER=$mingwBin\g++.exe", "-DCMAKE_MAKE_PROGRAM=$Ninja",
     '-DDISABLE_CPU_EXTENSIONS=ON', '-DBUNDLED_DEPENDENCIES=OFF',
     '-DBUILD_SQUISH_WITH_OPENMP=OFF', '-DBUILD_SQUISH_WITH_SSE2=OFF', '-DBUILD_SQUISH_WITH_ALTIVEC=OFF',
-    "-DCMAKE_C_FLAGS=-D_LIB -ffile-prefix-map=$runArg=winbuild", "-DCMAKE_CXX_FLAGS=-D_LIB -ffile-prefix-map=$runArg=winbuild",
+    "-DCMAKE_C_FLAGS=-D_LIB $map", "-DCMAKE_CXX_FLAGS=-D_LIB $map",
     "-DCMAKE_PREFIX_PATH=$tools", '-DCMAKE_DISABLE_FIND_PACKAGE_LibZip=ON',
     "-DImageMagick_INCLUDE_DIRS=$inc", "-DImageMagick_Magick++_INCLUDE_DIR=$inc", "-DImageMagick_MagickWand_INCLUDE_DIR=$inc", "-DImageMagick_MagickCore_INCLUDE_DIR=$inc",
     "-DImageMagick_Magick++_LIBRARY=$tools\lib\libMagick++-7.Q16HDRI.a", "-DImageMagick_MagickWand_LIBRARY=$tools\lib\libMagickWand-7.Q16HDRI.a", "-DImageMagick_MagickCore_LIBRARY=$tools\lib\libMagickCore-7.Q16HDRI.a",

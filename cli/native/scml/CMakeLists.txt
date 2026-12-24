@@ -34,6 +34,8 @@ target_include_directories(klei-scml-stage PRIVATE
 
 # Match the separate multiply and add rounding used by the Windows x64 sampler.
 # Fused operations on arm64 otherwise drift in bone translations and bounds.
-if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$")
-    target_compile_options(klei-scml-stage PRIVATE -ffp-contract=off)
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$")
+    target_compile_options(klei-scml-stage PRIVATE -ffp-contract=off
+        "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=sampler"
+        "-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=scml-build")
 endif()

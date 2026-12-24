@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ..errors import Problem, limit
 from . import anim, archive, build, ktex
+from .files import read_bytes
 from .reader import Reader
 from .validation import validate
 
@@ -72,12 +73,7 @@ def read_zip(raw, details, warnings, *, payloads=None):
 
 
 def read_file(filename, details, warnings):
-    path = Path(filename)
-    if not path.is_file():
-        raise Problem("input_unavailable", "输入不是可读的普通文件", status=2)
-    with path.open("rb") as stream:
-        raw = stream.read(archive.MAX_INPUT + 1)
-    limit(len(raw), archive.MAX_INPUT, "input_bytes")
+    raw = read_bytes(Path(filename), archive.MAX_INPUT)
     if raw[:4] in (b"PK\x03\x04", b"PK\x05\x06"):
         return read_zip(raw, details, warnings)
     kind, result = read_binary(raw, details, warnings)

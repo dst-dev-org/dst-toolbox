@@ -18,17 +18,24 @@ def is_link(path):
     """Treat POSIX symlinks and Windows junctions as links at this boundary."""
     path = Path(path)
     try:
-        if path.is_symlink():
-            return True
-        is_junction = getattr(path, "is_junction", None)
-        if is_junction is not None:
-            return is_junction()
-        if os.name == "nt":
-            tag = getattr(path.lstat(), "st_reparse_tag", 0)
-            return tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0)
+        # Path predicates alone can silently turn inaccessible metadata into False.
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
     except OSError:
-        pass
-    return False
+        return True
+    try:
+        if stat.S_ISLNK(info.st_mode):
+            # macOS owns this top-level alias. Do not accept user-created aliases
+            # merely because they resolve to the same directory.
+            if sys.platform == "darwin" and path == Path("/tmp") and info.st_uid == 0:
+                return path.resolve(strict=True) != Path("/private/tmp")
+            return True
+        if getattr(path, "is_junction", lambda: False)():
+            return True
+        return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    except (OSError, RuntimeError):
+        return True
 
 
 def flat_name(name):
@@ -65,18 +72,23 @@ def rename_new(source, target):
     if sys.platform == "win32":
         os.rename(source, target)  # Windows refuses replacement.
         return
-    libc = ctypes.CDLL(None, use_errno=True)
     src, dst = os.fsencode(source), os.fsencode(target)
-    if sys.platform == "darwin":
-        result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
-    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
-        result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
-    else:
-        raise Problem("exclusive_rename_unavailable", "系统不支持排他提交", status=2)
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        if sys.platform == "darwin":
+            result = libc.renamex_np(src, dst, 4)  # RENAME_EXCL
+        elif sys.platform.startswith("linux"):
+            result = libc.renameat2(-100, src, -100, dst, 1)  # AT_FDCWD, RENAME_NOREPLACE
+        else:
+            raise Problem("exclusive_rename_unavailable", "系统不支持排他提交", status=2)
+    except (AttributeError, OSError):
+        raise Problem("exclusive_rename_unavailable", "系统不支持排他提交", status=2) from None
     if result:
         number = ctypes.get_errno()
         if number in (errno.EEXIST, errno.ENOTEMPTY):
             raise FileExistsError
+        if number in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP):
+            raise Problem("exclusive_rename_unavailable", "文件系统不支持排他提交", status=2)
         raise OSError(number, os.strerror(number))
 
 
@@ -99,4 +111,6 @@ def publish(source, target):
         rename_new(source, target)
     except FileExistsError:
         raise Problem("output_exists", "目标已存在，请指定新路径", status=2) from None
+    except OSError as exc:
+        raise Problem("output_unavailable", "无法发布到目标路径", status=2, errno=exc.errno) from None
     return artifacts

@@ -74,7 +74,7 @@ def _windows_job(process):
     if not job:
         return None
     info = _JobExtendedLimits()
-    info.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+    info.BasicLimitInformation.LimitFlags = 0x2000 | 0x400  # KILL_ON_JOB_CLOSE | DIE_ON_UNHANDLED_EXCEPTION
     if not _set_job_limits(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
         _close_handle(job)
         return None
@@ -92,7 +92,8 @@ def _resume_windows(process):
 
 def _terminate_windows(process, job):
     """Reap the complete Windows process tree before reporting a timeout."""
-    _terminate_job(job, 1)
+    if not _terminate_job(job, 1):
+        process.kill()  # Closing the job below also terminates its descendants.
     try:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
@@ -138,9 +139,17 @@ def resolve(root, name="ktech"):
     return binary
 
 
+def _environment(stage):
+    # Avoid inheriting host ImageMagick policies, delegates or temp directories.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MAGICK_")}
+    env["MAGICK_TEMPORARY_PATH"] = str(Path(stage).absolute())
+    return env
+
+
 def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL):
     options = {
         "cwd": stage,
+        "env": _environment(stage),
         "stdin": subprocess.DEVNULL,
         "stdout": stdout,
         "stderr": subprocess.DEVNULL,
@@ -149,7 +158,7 @@ def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL):
     if os.name == "nt":
         # Bind the process to its job while still suspended, closing the
         # create-to-assign race in which a short-lived child could escape.
-        options["creationflags"] = 0x00000004  # CREATE_SUSPENDED
+        options["creationflags"] = 0x00000004 | subprocess.CREATE_NO_WINDOW  # CREATE_SUSPENDED
     with subprocess.Popen([str(binary), *args], **options) as process:
         job = None
         if os.name == "nt":
@@ -165,21 +174,22 @@ def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL):
                     _close_handle(job)
                 raise
         try:
-            try:
-                status = process.wait(timeout)
-            except subprocess.TimeoutExpired:
-                if os.name == "posix":
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                else:
-                    _terminate_windows(process, job)
+            return process.wait(timeout)
+        except BaseException as exc:
+            # Popen.__exit__ otherwise waits for the backend after Ctrl-C.
+            if job:
+                _terminate_windows(process, job)
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if isinstance(exc, subprocess.TimeoutExpired):
                 raise Problem("backend_timeout", "原生后端执行超时", status=2, backend=binary.stem) from None
+            raise
         finally:
             if job:
                 _close_handle(job)
-    return status
 
 
 def run(binary, stage, args, timeout):
