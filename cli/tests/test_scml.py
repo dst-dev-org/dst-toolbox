@@ -367,6 +367,20 @@ class Scml(ConversionCase):
         self.pack()
         frames = self.details()["anim"]["animations"][0]["frames"]
         self.assertEqual(len(frames), 24)
+        # Exact float32 samples from the Windows x64 exchange. A local round trip
+        # alone misses fused multiply-add drift on arm64, even with identical pixels.
+        for index, x, y in (
+            (4, 11.419443130493164, -8.208118438720703),
+            (7, 9.00929069519043, -10.428071022033691),
+            (9, 6.53826904296875, -11.281238555908203),
+            (15, 6.53826904296875, -11.281238555908203),
+            (17, 9.00929069519043, -10.428071975708008),
+        ):
+            with self.subTest(frame=index):
+                self.assertEqual(frames[index]["elements"][1]["matrix"][-2:], [x, y])
+        self.assertEqual(frames[4]["bounds"][0], 19.73574447631836)
+        self.assertEqual(frames[7]["bounds"][0], 22.010766983032227)
+        self.assertEqual(frames[17]["bounds"][:2], [22.010766983032227, -9.46976375579834])
         # Root 90 degrees, child 30 degrees. Combined angle is 120 degrees.
         for x, y in zip(
             frames[12]["elements"][0]["matrix"], [-0.5, -0.8660254, 0.8660254, -0.5, 6.803848, 0.464102]

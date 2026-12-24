@@ -31,3 +31,9 @@ add_executable(klei-scml-stage stage.cpp
 target_compile_features(klei-scml-stage PRIVATE cxx_std_17)
 target_include_directories(klei-scml-stage PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}" "${klei}" "${klei}/../../lib")
+
+# Match the separate multiply and add rounding used by the Windows x64 sampler.
+# Fused operations on arm64 otherwise drift in bone translations and bounds.
+if(APPLE AND CMAKE_CXX_COMPILER_ID MATCHES "^(AppleClang|Clang|GNU)$")
+    target_compile_options(klei-scml-stage PRIVATE -ffp-contract=off)
+endif()
