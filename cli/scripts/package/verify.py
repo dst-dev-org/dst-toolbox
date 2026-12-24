@@ -61,6 +61,81 @@ def restore_modes(saved):
         raise OSError(f"failed to restore {len(errors)} read-only entries") from errors[0]
 
 
+def verify_queries(work, root, call):
+    """Build disposable indexes with the existing producers. Only the archive runs queries."""
+    knowledge = work / "knowledge"
+    wiki = knowledge / "wiki"
+    source = knowledge / "raw/current/scripts"
+    snapshot = knowledge / "output/source"
+    scripts = CLI_ROOT.parent / "scripts"
+    page = "reference/components/tiny"
+    title = "测试组件"
+    for name, link, state in (("index", "reference/index", ""),
+                              ("reference/index", "reference/components/index", ""),
+                              ("reference/components/index", page, "active")):
+        nav = wiki / (name + ".md")
+        nav.parent.mkdir(parents=True, exist_ok=True)
+        nav.write_text(f"---\ntitle: Guide\ncreated: 2026-01-01\nupdated: 2026-01-01\ntype: index\n"
+                       f"tags: [overview]\n---\n# Guide\n| 入口 | 需求 | 状态 |\n|---|---|---|\n"
+                       f"| [[{link}]] | {title} | {state} |\n", encoding="utf-8")
+    article = wiki / (page + ".md")
+    article.write_text(f"""---
+title: tiny
+created: 2026-01-01
+updated: 2026-01-01
+type: component
+summary: 用于检验临时索引的独立条目
+aliases: [{title}]
+tags: [component]
+dst_build: "fixture:qa"
+sources: [components/tiny.lua]
+reliability: verified
+validation: source-reviewed
+status: active
+---
+# tiny
+## 快速判断
+用于检验目录包的查询。
+## 典型接入
+调用 TestToggle。
+## 验证记录
+仅使用合成数据。
+""", encoding="utf-8")
+    lua = source / "components/tiny.lua"
+    lua.parent.mkdir(parents=True)
+    lua.write_text("local function TestToggle() end\nTestToggle()\n", encoding="utf-8")
+    search = ("wiki", "search", title, "--knowledge-root", knowledge)
+    roots = ("--source-root", source, "--snapshot-root", snapshot)
+    query = ("source", "query", "definition", "TestToggle", *roots)
+    read = call("wiki", "read", page + "#典型接入", "--knowledge-root", knowledge)
+    assert read["native_report"]["results"][0]["path"] == article.relative_to(wiki).as_posix()
+    for args in (search, query):
+        call(*args, status=2, code="index_missing")
+    assert not (knowledge / "output").exists()
+
+    def prepare(script, *args):
+        command = [sys.executable, "-B", "-X", "utf8", scripts / "tools" / script, *args]
+        subprocess.run(command, cwd=work, check=True, stdout=subprocess.DEVNULL, timeout=60)
+
+    prepare("wiki/update_index.py", "--wiki-root", wiki, "--format", scripts / "tests/fixtures/page-policy.md")
+    prepare("source/parse_scripts.py", "--source-root", source, "--version-scheme", "fixture",
+            "--version", "qa", "--snapshot-id", "qa", "--output", snapshot,
+            "--binary", root / "backend" / binary_name("fullmoon-dst"), "components/tiny.lua")
+    prepare("source/source_index.py", "build", *roots)
+    original = inventory(knowledge / "output")
+    match = call(*search)["native_report"]
+    assert match["index_state"] == "current" and match["results"][0]["path"] == page + ".md"
+    definition = call(*query)["native_report"]
+    assert definition["status"] == "ok" and definition["returned"] == 1
+    assert definition["results"][0]["name"] == "TestToggle"
+    article.write_text(article.read_text(encoding="utf-8") + "\n改动\n", encoding="utf-8")
+    lua.write_text("return 0\n", encoding="utf-8")
+    for args, field in ((search, "index_state"), (query, "status")):
+        stale = call(*args, status=2, code="index_stale")
+        assert stale["native_exit"] == 1 and stale["native_report"][field] == "stale"
+    assert inventory(knowledge / "output") == original
+
+
 def verify(output, run):
     archive = output / (STEM + ARCHIVE_SUFFIX)
     assert (output / "SHA256SUMS").read_text().splitlines()[0] == f"{digest(archive)}  {archive.name}"
@@ -221,15 +296,12 @@ def verify(output, run):
         (mod / "modmain.lua").write_text('Asset("ANIM", "absent.zip")', encoding="utf-8")
         assert call("assets", "audit", mod)["issues"][0]["code"] == "external_or_unknown"
         call("assets", "audit", mod, "--strict-local", status=1, code="asset_issues")
-        wiki = work / "knowledge/wiki"
-        wiki.mkdir(parents=True)
-        (wiki / "index.md").write_text("---\ntype: index\n---\n# Guide\n## One\nhello\n", encoding="utf-8")
-        call("wiki", "read", "index#one", "--knowledge-root", wiki.parent)
-        call("wiki", "search", "idle", "--knowledge-root", wiki.parent, status=2, code="index_missing")
-        assert not (wiki.parent / "output").exists()
-        call("source", "query", "call", "test", "--source-root", mod, "--snapshot-root", work,
-             status=2, code="index_missing")
-        call("selftest", "--out", "exchange")
+        verify_queries(work, root, call)
+        assert {"dxt5", "lua"} <= set(call("selftest", "--out", "exchange")["checks"])
+        if not WINDOWS:
+            link = work / "自检链接"
+            link.symlink_to(cli.resolve())
+            assert "lua" in call("selftest", program=link)["checks"]
         assert call("selftest", "--compare", "exchange", source=True)["matched"]
         (work / "invalid.tex").write_bytes(b"KTEX")
         call("assets", "validate", "invalid.tex", status=1)

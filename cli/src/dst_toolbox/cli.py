@@ -55,12 +55,20 @@ class Parser(argparse.ArgumentParser):
         super().__init__(*args, allow_abbrev=False, **kwargs)
 
     def error(self, message):
-        # argparse errors can echo user-supplied paths.
+        # Include only registered option names, never echo user-supplied values.
+        details = {}
+        if message.startswith("argument "):
+            flag = message[9:].partition(":")[0]
+            if flag in self._option_string_actions:
+                details["option"] = flag
+        elif "required:" in message:
+            missing = message.partition("required:")[2].strip().split(", ")
+            details["required"] = [flag for flag in missing if flag in self._option_string_actions]
         raise Problem(
             "invalid_arguments",
             "参数不符合用法，请查看 --help",
             status=2,
-            usage=self.format_usage().strip(),
+            usage=self.format_usage().strip(), **details,
         )
 
     def print_help(self, file=None):
@@ -193,6 +201,7 @@ def parser():
 
 def requirements(action, root):
     if action == "selftest":
+        requirements("assets.audit", root)
         return requirements("assets.anim.unpack", root)
     if action in ("wiki.read", "wiki.search", "source.query"):
         queries.modules(action.startswith("wiki."))
@@ -232,7 +241,7 @@ def execute(args, report):
         deps["assets.catalog"] = ["defusedxml"]
         deps["assets.image"] = ["Pillow"]
         deps["assets.anim.unpack"].extend(["defusedxml", "klei-scml-stage", "krane"])
-        deps["selftest"] = deps["assets.anim.unpack"].copy()
+        deps["selftest"] = deps["assets.anim.unpack"] + ["fullmoon-dst"]
         for action, packages in deps.items():
             if action.startswith("assets.atlas."):
                 packages.append("defusedxml")
@@ -273,7 +282,7 @@ def execute(args, report):
         def run_example(values):
             options = commands.parse_args(["assets", *map(str, values)])
             options.backend_root = root
-            return execute(options, {"command": "assets." + ".".join(values[:2])})
+            return execute(options, {"command": command_id(["assets", *values])})
 
         data, report["artifacts"], warnings = selftest.run(args, run_example)
         return data, warnings
@@ -404,8 +413,9 @@ def main():
             report["data"], report["warnings"] = execute(args, report)
         except HelpRequested as help_text:
             report["data"] = {"help": str(help_text)}
-        except OSError:
-            raise Problem("input_unavailable", "文件读写或进程启动失败", status=2) from None
+        except OSError as exc:
+            raise Problem("input_unavailable", "文件读写或进程启动失败", status=2,
+                          errno=exc.errno, winerror=getattr(exc, "winerror", None)) from None
         output = render(report, as_json)
         status = 0
     except Problem as problem:

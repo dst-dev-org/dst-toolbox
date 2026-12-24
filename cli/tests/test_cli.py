@@ -39,6 +39,13 @@ class Commands(unittest.TestCase):
         self.assertNotIn(str(self.cwd), result.stdout.decode())
         return report
 
+    def test_argument_diagnostics_never_copy_values(self):
+        report = self.report(2, "assets", "tex", "pack", self.input, "--compression", "private-value")
+        self.assertEqual(report["data"]["option"], "--compression")
+        self.assertNotIn("private-value", str(report))
+        report = self.report(2, "assets", "tex", "pack", self.input)
+        self.assertEqual(report["data"]["required"], ["--out"])
+
     def test_entry(self):
         self.assertIn("assets.inspect", self.report(0, "capabilities")["data"]["actions"])
         self.report(0, "--version")

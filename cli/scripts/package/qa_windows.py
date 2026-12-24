@@ -13,6 +13,22 @@ from PIL import Image, ImageChops, ImageStat
 
 CLI = Path(__file__).resolve().parents[2]
 ENTRY = CLI / "bin" / "dst-toolbox"
+sys.path.insert(0, str(CLI / "src"))
+from dst_toolbox import __version__
+
+# (mean absolute error, max) for the fixed patterns below, not general image quality targets.
+# The 33x19 Windows DXT5 baseline was (5.05,19), (4.42,24), (7.07,40).
+LIMITS = {
+    "rgba": {"alpha": (0, 0), "black": (1, 1), "white": (1, 1)},
+    "dxt5": {"alpha": (6, 20), "black": (5, 26), "white": (8, 42)},
+}
+
+
+def check_metrics(compression, metrics):
+    for channel, (mae, maximum) in LIMITS[compression].items():
+        actual = metrics[channel]
+        if not (0 <= actual["mae"] <= mae and 0 <= actual["max"] <= maximum):
+            raise AssertionError(f"{compression} {channel} {actual} exceeds MAE {mae} or max {maximum}")
 
 
 def metric(a, b):
@@ -37,6 +53,8 @@ def texture_metrics(original, decoded):
 
 
 def run(backend, report_path):
+    if not __debug__:
+        raise SystemExit("Run QA without -O")
     backend = Path(backend).resolve()
     report_path = Path(report_path).resolve()
     if report_path.exists():
@@ -48,19 +66,22 @@ def run(backend, report_path):
         work = root / "work"
         work.mkdir()
 
-        def call(*args, status=0, backend_root=backend):
+        def call(*args, status=0, code="ok", backend_root=backend):
             cmd = [sys.executable, "-B", str(ENTRY), "--json", "--backend-root", str(backend_root),
                    *(str(arg) for arg in args)]
             result = subprocess.run(cmd, cwd=work, capture_output=True, timeout=90)
             assert not result.stderr and result.stdout.count(b"\n") == 1, (args, result.stderr[:200])
             payload = json.loads(result.stdout.decode("utf-8"))
             assert result.returncode == status and payload["passed"] == (status == 0), (args, payload)
-            assert payload["report_version"] == 1 and payload["cli_version"] == "0.6.0.dev1"
+            assert payload["report_version"] == 1 and payload["cli_version"] == __version__
+            assert payload["code"] == code, (args, payload)
+            if status:
+                assert not payload["artifacts"], (args, payload)
             checks.append({"command": payload["command"], "status": status, "code": payload["code"]})
             return payload["data"]
 
         # 1-3: identity and dependency diagnostics.
-        assert call("--version")["version"] == "0.6.0.dev1"
+        assert call("--version")["version"] == __version__
         assert "assets.anim.unpack" in call("capabilities")["actions"]
         assert call("doctor", "--for", "assets.tex.pack")["available"] is True
 
@@ -82,6 +103,7 @@ def run(backend, report_path):
         call("assets", "tex", "unpack", "rgba.tex", "--out", "rgba-decoded.png")
         with Image.open(work / "rgba-decoded.png") as decoded:
             measurements["rgba"] = texture_metrics(rgba, decoded.convert("RGBA"))
+        check_metrics("rgba", measurements["rgba"])
 
         dxt = make((33, 19), 3)
         dxt.save(work / "dxt.png")
@@ -90,13 +112,15 @@ def run(backend, report_path):
         call("assets", "tex", "unpack", "dxt.tex", "--out", "dxt-decoded.png")
         with Image.open(work / "dxt-decoded.png") as decoded:
             measurements["dxt5"] = texture_metrics(dxt, decoded.convert("RGBA"))
+        check_metrics("dxt5", measurements["dxt5"])
 
         data = call("assets", "tex", "pack", "rgba.png", "--out", "single.tex", "--compression", "rgba",
                     "--no-mipmaps")
         assert data["mip_count"] == 1
         call("assets", "tex", "unpack", "single.tex", "--out", "single.png")
         before = (work / "rgba.tex").read_bytes()
-        call("assets", "tex", "pack", "rgba.png", "--out", "rgba.tex", "--compression", "rgba", status=2)
+        call("assets", "tex", "pack", "rgba.png", "--out", "rgba.tex", "--compression", "rgba",
+             status=2, code="output_exists")
         assert (work / "rgba.tex").read_bytes() == before
 
         # 11-14: atlas with spaces/Chinese names, mixed sizes and XML roundtrip.
@@ -166,8 +190,9 @@ def run(backend, report_path):
 
         # 30-31: confirmed invalid input (exit 1) and unavailable backend (exit 2).
         (work / "invalid.tex").write_bytes(b"KTEX")
-        call("assets", "validate", "invalid.tex", status=1)
-        call("doctor", "--for", "assets.tex.pack", status=2, backend_root=root / "missing-backend")
+        call("assets", "validate", "invalid.tex", status=1, code="truncated")
+        call("doctor", "--for", "assets.tex.pack", status=2, code="backend_unavailable",
+             backend_root=root / "missing-backend")
 
     assert len(checks) == 31, len(checks)
     result = {"version": 1, "kind": "qa", "calls": len(checks), "checks": checks,

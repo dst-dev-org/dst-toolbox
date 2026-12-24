@@ -9,7 +9,7 @@ from test_texture import BACKEND, ConversionCase
 class Selftest(ConversionCase):
     def test_exchange(self):
         result = self.call("selftest", "--out", "first")
-        self.assertTrue(result["data"]["checks"])
+        self.assertTrue({"dxt5", "lua"} <= set(result["data"]["checks"]))
         result = self.call("selftest", "--compare", "first")
         self.assertTrue(result["data"]["matched"])
         (self.cwd / "first/rig.zip").write_bytes(b"bad")

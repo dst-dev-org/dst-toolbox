@@ -84,10 +84,10 @@ run_dst_assets assets validate "$work/back.zip"
 
 | 任务 | 依赖与边界 |
 |---|---|
-| TEX 和单页图集 | Pillow 与 ktech。XML 检查需 defusedxml，读取同目录的 TEX。UV 不确定时先查看候选，再用 `--uv-policy klei-half` 或 `edges`。默认 DXT5 和 mipmaps，`--compression rgba` 仍可能有预乘取整误差 |
-| 换皮 | Pillow 与 ktech。编辑 `skin/` 中的 Symbol PNG，按 `build.json` 重建。保留原 `anim.bin`。图片尺寸或枢轴改变会影响显示，`--strict` 阻止有包围盒风险的重建 |
+| TEX 和单页图集 | Pillow 与 ktech。XML 检查需 defusedxml，读取同目录的 TEX。UV 不确定时先查看候选，再用 `--uv-policy klei-half` 或 `edges`。DXT1/3 只读。图集可用 `--isolate-mips` 隔离首层 mip 色块，更低层仍可混色。默认 DXT5 和 mipmaps，`--compression rgba` 仍可能有预乘取整误差 |
+| 换皮 | Pillow 与 ktech。编辑 `skin/` 中的 Symbol PNG，按 `build.json` 重建。保留原 `anim.bin`。图片尺寸或枢轴改变会影响显示，`--strict` 阻止新增或加剧的越界及明显偏移，已有越界报 `bbox_preexisting` |
 | PNG 加 JSON | Pillow 与 ktech。参照[独立 Symbol](examples/animation/swap_crystal.json)和[单层动画](examples/animation/crystal.json)。`pivot_px` 从左上边界向右、向下计像素，可在图外。帧时长为 `duration_ticks / fps` 秒，`facing` 省略时匹配全部方向 |
-| SCML | 另需 defusedxml 和 klei-scml-stage，反编译还需 krane。读取 `data.project` 定位 SCML。`--strict` 仅交付 `data.status` 为 `verified` 的工程。核对采样帧和解码图像，仍须检查警告，无法保证恢复原始骨骼、曲线和事件 |
+| SCML | 另需 defusedxml 和 klei-scml-stage，反编译还需 krane。编译中文文件名可用 `--build-name` 指定 ASCII 名。读取 `data.project` 定位 SCML。`--strict` 仅交付 `data.status` 为 `verified` 的工程。核对采样帧和解码图像，仍须检查警告，无法保证恢复原始骨骼、曲线和事件 |
 
 ## 动画预览与比较
 
@@ -157,7 +157,8 @@ run_dst_assets assets audit /absolute/path/to/mod
 - 两个命令都只读，按规范化路径递归扫描，忽略点开头的文件和目录，拒绝链接、联接点和跨平台重名。扫描前选定资源或模组根，排除无关工程和不可信压缩包。最多 5 万个目录项、1 GiB 静图和动画包、10 万条动作、Symbol 与元素记录。仅解析受支持的 ZIP、XML 和 TEX。XML 按单页 Atlas 检查，其他用途 XML 需甄别。
 - `catalog` 按路径、Bank、动作、Build、Symbol 或图集元素名做不区分大小写的子串搜索。`--kind` 可选 `combined`、`build`、`anim`、`atlas`、`texture`。默认每页 100 项，上限 500，用 `next_offset` 续查。发现损坏文件仍可查其余条目，`issues` 最多列出前 200 项，另看 `issue_count`。不生成磁盘索引。
 - `audit` 额外调用 fullmoon-dst 静态解析 Lua，不执行模组代码。检查直接 `Asset` 声明、`SetBank`、`SetBuild`、`PlayAnimation`、`PushAnimation`、`OverrideSymbol` 的来源和 Symbol、图集注册与同一函数中明确的物品栏图集和图名赋值。最多 2000 个 Lua 文件，每个 2 MiB，总计 64 MiB。返回相对路径、行号和问题码。有已识别的本地错误时退出 1，`data.issues` 优先列出错误，最多 500 项。
-- 只在同一函数和接收者上关联明确的 Bank 与播放调用。部分解析只核对直接的 `Asset` 声明。外部 Build、动态值和重名需人工消歧。检查 `warnings` 和 `not_checked`，即使退出 0 也不能保证运行时正确。`unused_candidates` 仅表示静态扫描未发现引用，切勿据此直接删除资源。
+- 只在同一函数和接收者上关联明确的 Bank 与播放调用。部分解析保留可定位的静态事实并提示 `lua_partial`。外部 Build、动态值和重名需人工消歧。检查 `warnings` 和 `not_checked`，即使退出 0 也不能保证运行时正确。`unused_candidates` 仅表示静态扫描未发现引用，切勿据此直接删除资源。
+- 默认只查指定目录，未确认的外部引用报 `external_or_unknown`。按需加 `--extra-mod DIR`（可重复）与 `--vanilla-manifest FILE`。清单示例为 `{"version":1,"paths":["anim/base.zip"],"banks":{"hero":["idle"]},"builds":{"hat":["swap"]},"atlases":{"images/icons.xml":["hat.tex"]}}`。`--strict-local` 要求引用在本地或指定来源中可解析。
 
 ## 图片预处理与动画编辑
 
@@ -171,7 +172,7 @@ run_dst_assets assets anim diff "$work/crystal.zip" "$work/anchor.zip" --out "$w
 
 - `image` 只需 Pillow。`--preset inventory`、`map`、`portrait` 分别为 64、32、256 像素的正方形工作画布，可按项目用 `--size WxH` 替换。先按需裁掉透明边和水平或垂直镜像（`--flip-x`、`--flip-y`），再等比缩放居中。默认 `contain` 全部容纳，`cover` 居中裁切。`--padding` 在四边保留透明像素。默认 Lanczos，像素画可选 `--nearest`。
 - `anim edit` 使用标准库处理包含 BILD 和纹理页的 ZIP。按名称选唯一动作，Bank、方向用于消歧，方向位共享的轨道一起变化。帧率只改播放速度。矩阵先绕世界原点等比缩放再平移，向右、向下为正。重复 `--hide-layer 名称` 从新包移除指定层的元素。事件、剩余层的深度与 TEX 原样保留，受影响的帧重新计算包围盒。
-- `--pivot SYMBOL X Y` 按每张图左上角的像素坐标调整该 Symbol 的全部帧，允许越界。即使同时选了动作，其他引用该 Symbol 的动作也会更新。纯 Build 仅支持枢轴编辑。拒绝共享顶点区间，未重采样动画或生成新纹理。发布前用 `validate`、`anim diff` 和客户端分别核对。
+- `--pivot SYMBOL X Y` 按每张图左上角的像素坐标调整该 Symbol 的全部帧。各入口的枢轴坐标绝对值上限为 131072 像素，超出网格容差的取整报 `pivot_rounded`。即使同时选了动作，其他引用该 Symbol 的动作也会更新。纯 Build 仅支持枢轴编辑。拒绝与目标帧重叠的顶点区间，未重采样动画或生成新纹理。发布前用 `validate`、`anim diff` 和客户端分别核对。
 
 ## 本机自检与两端交换
 
@@ -181,7 +182,7 @@ run_dst_assets selftest --out "$work/exchange"
 run_dst_assets selftest --compare "$work/exchange" --out "$work/repeated"
 ```
 
-默认只用临时目录。加 `--out` 写出 7 个自制样本和 `report.json`。将整个目录传给同一修订的另一台机器，用 `--compare` 指向收到的目录，另选新目录输出并传回。先校验收到的文件清单与摘要，再解码对照图标、图集、动画和装备，严格拆包回编 2 帧与 24 帧 SCML，检查轨道、矩阵和可见像素。比较成功时 `matched` 为 true，未比较时为 null。摘要只校验传输完整性。限定可信样本，静态自检不覆盖游戏显示、签名或实际跨机运行。
+自检需要四个后端，覆盖 DXT5 和 Lua。默认只用临时目录。加 `--out` 写出 7 个自制样本和 `report.json`。将整个目录传给同一修订的另一台机器，用 `--compare` 指向收到的目录，另选新目录输出并传回。先校验收到的文件清单与摘要，再解码对照图标、图集、动画和装备，严格拆包回编 2 帧与 24 帧 SCML，检查轨道、矩阵和可见像素。比较成功时 `matched` 为 true，未比较时为 null。摘要只校验传输完整性。限定可信样本，静态自检不覆盖游戏显示、签名或实际跨机运行。
 
 ## 只读 Wiki 与源码查询
 

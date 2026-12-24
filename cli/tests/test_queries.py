@@ -31,8 +31,12 @@ class Queries(ConversionCase):
         self.assertEqual(data["native_report"], old)
         self.assertEqual(data["native_exit"], 0)
         self.assertFalse((self.cwd / "output").exists())
-        self.call("wiki", "read", "../page#one", *root, status=2)
-        self.call("wiki", "read", "index#absent", *root, status=2)
+        for target, code in (("../page#one", "invalid_arguments"), ("index", "invalid_arguments"),
+                             ("absent#one", "page_missing"), ("index#absent", "chapter_missing")):
+            result = self.call("wiki", "read", target, *root, status=2)
+            self.assertEqual(result["code"], code)
+        self.assertEqual(self.call("wiki", "search", "idle", *root, "--limit", "51",
+                                   status=2)["code"], "invalid_arguments")
         result = self.call("wiki", "search", "idle", *root, status=2)
         self.assertEqual(result["code"], "index_missing")
         payload = {"index_version": 1, "pages": [], "coverage": {},
@@ -69,3 +73,48 @@ class Queries(ConversionCase):
         report = self.call("source", *args, status=2)
         self.assertEqual(report["code"], "index_stale")
         self.assertEqual(report["data"]["native_report"]["stale_paths"], ["a.lua"])
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "requires PyYAML")
+    def test_localized_query_diagnostics(self):
+        home_root = self.cwd / "profile"
+        home_root.mkdir()
+        home = {"HOME": str(home_root), "USERPROFILE": str(home_root)}
+        missing = self.call("wiki", "read", "index#one", status=2, env=home)
+        self.assertEqual(missing["code"], "config_missing")
+        config = home_root / ".dst-wiki/config.json"
+        config.parent.mkdir()
+        config.write_text("[]")
+        self.assertEqual(self.call("wiki", "read", "index#one", status=2, env=home)["code"],
+                         "invalid_knowledge_root")
+        wiki = self.cwd / "wiki"
+        wiki.mkdir()
+        page = wiki / "index.md"
+        page.write_text("---\ntype: index\n---\n# Nav\n## One\nfirst\n## One\nlast\n", encoding="utf-8")
+        root = ["--knowledge-root", self.cwd]
+        duplicate = self.call("wiki", "read", "index#one", *root, status=2)
+        self.assertEqual(duplicate["code"], "chapter_ambiguous")
+        page.write_text("---\ntype: [x\n---\n# Nav\n## One\nbody\n", encoding="utf-8")
+        self.assertEqual(self.call("wiki", "read", "index#one", *root, status=2)["code"], "invalid_metadata")
+        index = self.cwd / "bad.json"
+        index.write_text("{")
+        self.assertEqual(self.call("wiki", "search", "x", *root, "--index", index, status=2)["code"],
+                         "invalid_index")
+
+    def test_doctor_without_pyyaml(self):
+        entry = TOOLS.parents[1] / "cli/bin/dst-toolbox"
+        result = subprocess.run([sys.executable, "-I", "-S", "-B", entry, "--json", "doctor", "--for",
+                                 "wiki.search"], cwd=self.cwd, capture_output=True, timeout=15)
+        self.assertEqual((result.returncode, result.stderr), (2, b""))
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["code"], "missing_query_tools")
+        self.assertIs(payload["data"]["available"], False)
+
+    def test_bad_source_index(self):
+        args = ("source", "query", "definition", "x", "--source-root", self.cwd, "--snapshot-root", self.cwd)
+        self.assertEqual(self.call(*args, "--limit", "21", status=2)["code"], "invalid_arguments")
+        path = self.cwd / "source-index/index.json"
+        path.parent.mkdir()
+        path.write_text("[]")
+        self.assertEqual(self.call(*args, status=2)["code"], "query_schema_error")
+        path.write_text('{"index_version":1,"version":{"scheme":"fixture"}}')
+        self.assertEqual(self.call(*args, status=2)["code"], "index_incomplete")

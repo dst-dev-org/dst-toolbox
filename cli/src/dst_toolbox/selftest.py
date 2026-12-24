@@ -11,6 +11,7 @@ from PIL import Image
 
 from . import __version__
 from .assets import texture
+from .assets.json_fields import unique_fields
 from .assets.files import is_link, publish, read_bytes, staging
 from .errors import Problem
 
@@ -41,8 +42,8 @@ def reference(folder, work):
     dest = work / "peer"
     dest.mkdir()
     try:
-        doc = json.loads(read_bytes(folder / "report.json", 65536))
-        check(doc["schema"] == 1 and doc["cli_version"] == __version__, "reference_version")
+        doc = json.loads(read_bytes(folder / "report.json", 65536), object_pairs_hook=unique_fields)
+        check(type(doc["schema"]) is int and doc["schema"] == 1 and doc["cli_version"] == __version__, "reference_version")
         for name in FILES:
             content = read_bytes(folder / name, 4 * 1024 * 1024)
             check(hashlib.sha256(content).hexdigest() == doc["files"][name], "reference_integrity", file=name)
@@ -53,7 +54,7 @@ def reference(folder, work):
 
 
 def exercise(work, call, peer):
-    examples = (Path(sys.executable).parent if getattr(sys, "frozen", False)
+    examples = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
                 else Path(__file__).resolve().parents[2]) / "examples"
     scml = examples / "scml"
     art = scml / "art"
@@ -67,13 +68,29 @@ def exercise(work, call, peer):
         delta = call("anim", "diff", a, b, "--out", work / step)
         check(delta["compared_frames"] == expected and not delta["first_difference"]
               and not any(track["changes"] for track in delta["tracks"]),
-              step, first_difference=delta["first_difference"])
+              step, first_difference=delta["first_difference"], max_abs_delta=delta["max_abs_delta"])
         checks.append(step)
 
     call("tex", "pack", art / "body.png", *RGBA, "--out", work / "icon.tex")
     call("tex", "unpack", work / "icon.tex", "--out", folder / "icon.png")
     check(pixels(folder / "icon.png") == pixels(art / "body.png"), "texture")
     checks.append("texture")
+
+    # A constant red BC3 block is exactly representable. Keep lossy gradients in QA.
+    block = work / "block.png"
+    Image.new("RGBA", (4, 4), "red").save(block)
+    call("tex", "pack", block, "--compression", "dxt5", "--out", work / "block.tex")
+    call("tex", "unpack", work / "block.tex", "--out", work / "decoded.png")
+    check(pixels(block) == pixels(work / "decoded.png"), "dxt5")
+    checks.append("dxt5")
+    mod = work / "mod"
+    mod.mkdir()
+    (mod / "icon.tex").write_bytes(read_bytes(work / "icon.tex"))
+    (mod / "modmain.lua").write_text('Asset("IMAGE", "icon.tex")', encoding="utf-8")
+    audit = call("audit", mod, "--strict-local")
+    check(audit["calls"] == 1 and audit["issue_count"] == 0 and audit["sources"][0]["hits"] == 1, "lua")
+    checks.append("lua")
+
     call("atlas", "pack", art, "--name", "icons", *RGBA, "--out", work / "atlas")
     for name in ("icons.xml", "icons.tex"):
         (work / "atlas" / name).rename(folder / name)
@@ -136,7 +153,7 @@ def run(args, execute):
         try:
             data, notes = execute(values)
         except Problem as exc:
-            exc.context.update(operation=".".join(values[:2]))
+            exc.context.update(operation="audit" if values[0] == "audit" else ".".join(values[:2]))
             raise
         warnings.extend(notes)
         return data
