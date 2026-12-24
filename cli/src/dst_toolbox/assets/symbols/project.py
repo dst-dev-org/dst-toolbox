@@ -11,7 +11,7 @@ from PIL import Image
 from ...errors import Problem, limit
 from .. import texture
 from ..atlas.manifest import unique_fields
-from ..files import read_bytes
+from ..files import is_link, read_bytes
 from ..inspection import read_binary
 from ..validation import check_references
 from .mesh import rectangles, unsupported
@@ -134,7 +134,7 @@ def read_snapshot(folder, manifest):
     _, build = read_binary(raw, True, warnings, "build")
     anim_raw = anim = None
     path = folder / "anim.bin"
-    if manifest.get("anim_sha256") is not None or path.exists() or path.is_symlink():
+    if manifest.get("anim_sha256") is not None or path.exists() or is_link(path):
         anim_raw = read_bytes(path)
         if digest(anim_raw) != manifest.get("anim_sha256"):
             mismatch("anim_sha256")
@@ -223,7 +223,7 @@ def load(path, allow_resize):
     if not isinstance(manifest, dict) or not same_field(1, manifest.get("version")):
         raise Problem("unsupported_manifest", "需要版本 1 的 Build 清单", status=2)
     folder = path.parent
-    if folder.is_symlink():
+    if is_link(folder):
         raise Problem("unsafe_path", "工程目录不能是链接")
     original, anim, anim_raw, warnings = read_snapshot(folder, manifest)
     symbols = check_manifest(manifest, original)

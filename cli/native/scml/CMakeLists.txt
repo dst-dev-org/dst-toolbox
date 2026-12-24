@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(dst_toolbox_scml LANGUAGES CXX)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.py")
+    set(DST_APPLY_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/apply_patch.py")
+else()
+    set(DST_APPLY_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/package/apply_patch.py")
+endif()
 set(klei "${CMAKE_CURRENT_SOURCE_DIR}/upstream/src/app/scml")
 # Keep the pinned checkout byte-identical. Exclude the original driver at configure time.
 file(READ "${klei}/main.cpp" source)
@@ -13,8 +19,9 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sampler.inc" "${sampler}")
 foreach(fix sampler bbox-control)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/${fix}.patch")
-    execute_process(COMMAND /usr/bin/patch -s -f -F 0 sampler.inc
-        INPUT_FILE "${CMAKE_CURRENT_SOURCE_DIR}/${fix}.patch"
+    execute_process(COMMAND "${Python3_EXECUTABLE}"
+        "${DST_APPLY_PATCH}"
+        "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/${fix}.patch"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${klei}/main.cpp")

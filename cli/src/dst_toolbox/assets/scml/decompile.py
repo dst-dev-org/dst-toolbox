@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 from ...errors import Problem, limit
 from .. import backend, texture
 from ..animation.manifest import FACINGS
-from ..files import read_bytes
+from ..files import is_link, read_bytes
 from ..inspection import read_binary, read_zip
 from ..symbols import project
 from ..validation import validate
@@ -191,7 +191,7 @@ def extract(stage, edit, data, payloads, images, binary, timeout):
             num = f["framenum"]
             expected[f"{label}/{label}-{num}.png"] = (symbol["id"], num)
     check_outputs(output, filename, expected)
-    if edit.exists() or edit.is_symlink():
+    if edit.exists() or is_link(edit):
         raise Problem("stage_conflict", "krane 写入了指定输出以外的工程目录")
     edit.mkdir()
     root = parse(read_bytes(output / filename, MAX_SCML), "spriter_data")
@@ -221,13 +221,13 @@ def extract(stage, edit, data, payloads, images, binary, timeout):
 
 def check_outputs(folder, filename, images):
     # No traversal of links, and no acceptance of a successful exit with missing artifacts.
-    if folder.is_symlink() or not folder.is_dir():
+    if is_link(folder) or not folder.is_dir():
         raise Problem("unsafe_path", "后端输出目录异常")
     expected = {filename, *images}
     directories = {Path(n).parent.name for n in images}
     actual = set()
     for path in folder.iterdir():
-        if path.is_symlink():
+        if is_link(path):
             raise Problem("unsafe_path", "后端创建了链接")
         paths = [path]
         if path.is_dir():
@@ -235,7 +235,7 @@ def check_outputs(folder, filename, images):
             paths = path.iterdir()
         for child in paths:
             require(
-                not child.is_symlink() and child.is_file() and child.stat().st_nlink == 1, "unsafe_path"
+                not is_link(child) and child.is_file() and child.stat().st_nlink == 1, "unsafe_path"
             )
             actual.add(child.relative_to(folder).as_posix())
     if actual != expected:

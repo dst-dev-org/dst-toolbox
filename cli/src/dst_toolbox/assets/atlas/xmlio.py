@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from ...errors import Problem, limit
-from ..files import flat_name, read_bytes
+from ..files import flat_name, is_link, read_bytes
 from ..inspection import read_binary
 
 OFFSETS = {"klei-half": 0.5, "edges": 0.0}
@@ -117,7 +117,7 @@ def preview(path):
         "not_checked": ["pixels"],
     }
     page = path.with_name(filename)
-    if not page.exists() and not page.is_symlink():
+    if not page.exists() and not is_link(page):
         return data, ["missing_texture", "uv_policy_unknown"], None
     raw_tex = read_bytes(page)
     warnings = []

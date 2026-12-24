@@ -4,6 +4,7 @@ import ctypes
 import errno
 import hashlib
 import os
+import stat
 import sys
 import tempfile
 from contextlib import contextmanager
@@ -11,6 +12,23 @@ from pathlib import Path
 
 from ..errors import Problem, limit
 from .paths import member_key
+
+
+def is_link(path):
+    """Treat POSIX symlinks and Windows junctions as links at this boundary."""
+    path = Path(path)
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        if is_junction is not None:
+            return is_junction()
+        if os.name == "nt":
+            tag = getattr(path.lstat(), "st_reparse_tag", 0)
+            return tag == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0)
+    except OSError:
+        pass
+    return False
 
 
 def flat_name(name):
@@ -21,7 +39,7 @@ def flat_name(name):
 
 
 def read_bytes(path, maximum=64 * 1024 * 1024):
-    if path.is_symlink():
+    if is_link(path):
         raise Problem("unsafe_path", "资源不能是符号链接")
     if not path.is_file():
         raise Problem("input_unavailable", "缺少输入文件", status=2)
@@ -36,7 +54,7 @@ def staging(target):
     flat_name(target.name)
     if os.path.lexists(target):
         raise Problem("output_exists", "目标已存在，请指定新路径", status=2)
-    if not target.parent.is_dir() or target.parent.is_symlink():
+    if not target.parent.is_dir() or is_link(target.parent):
         raise Problem("output_unavailable", "请指定已有的普通父目录", status=2)
     with tempfile.TemporaryDirectory(prefix=".dst-", dir=target.parent) as root:
         yield Path(root)

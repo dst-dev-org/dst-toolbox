@@ -7,6 +7,7 @@ import unittest
 
 from test_cli import ENTRY
 from test_texture import BACKEND, ConversionCase
+from windows_support import install_stub, stub_env
 
 
 class PublicContract(ConversionCase):
@@ -21,15 +22,27 @@ class PublicContract(ConversionCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    @unittest.skipUnless(BACKEND and os.name == "posix", "POSIX fake backend")
     def test_unexpected_output_alias(self):
+        if not BACKEND:
+            self.skipTest("set DST_TEST_BACKEND for native texture creation")
         from PIL import Image
 
         Image.new("RGBA", (4, 4), "red").save(self.cwd / "data.png")
         self.call("assets", "tex", "pack", "data.png", "--out", "data.tex")
-        fake = self.cwd / "ktech"
         sentinel = self.cwd / "keep"
         sentinel.write_bytes(b"sentinel")
+        if os.name == "nt":
+            folder = self.cwd / "fake"
+            folder.mkdir()
+            install_stub(folder, "ktech", self)
+            self.call(
+                "assets", "tex", "unpack", "data.tex", "--out", "decoded.png",
+                backend=folder, status=1, env=stub_env("hardlink_alias"),
+            )
+            self.assertEqual(sentinel.read_bytes(), b"sentinel")
+            self.assertFalse((self.cwd / "decoded.png").exists())
+            return
+        fake = self.cwd / "ktech"
         for link in ("ln -s", "ln"):
             fake.write_text(f"#!/bin/sh\ncp ../data.png result.png\n{link} ../keep image.png\n")
             fake.chmod(0o700)

@@ -1,11 +1,13 @@
 """Manifest to ZIP, binary spot checks and an independent M3 round trip."""
 
 import json
+import os
 import unittest
 from struct import unpack_from
 from zipfile import ZipFile
 
 from test_texture import BACKEND, ConversionCase
+from windows_support import make_directory_link
 
 
 def action(name="idle", facing=None):
@@ -205,7 +207,13 @@ class AnimPack(ConversionCase):
 
     def test_image_boundary(self):
         pic = self.doc["symbols"][0]["frames"][0]
-        (self.folder / "link.png").symlink_to(self.folder / "a.png")
+        link = self.folder / "link.png"
+        if os.name == "nt":
+            # File symlinks need a privilege this test cannot assume. A junction
+            # with the same .png name exercises the same link rejection path.
+            make_directory_link(link, self.folder)
+        else:
+            link.symlink_to(self.folder / "a.png")
         for name, status in [("../a.png", 1), ("con.png", 1), ("link.png", 1), ("absent.png", 2)]:
             with self.subTest(name=name):
                 pic["image"] = name

@@ -3,7 +3,7 @@
 import json
 
 from ...errors import Problem, limit
-from ..files import flat_name, read_bytes
+from ..files import flat_name, is_link, read_bytes
 from .xmlio import MAX_ELEMENTS, OFFSETS
 
 
@@ -62,13 +62,13 @@ def check_names(entries):
 
 
 def sources(path):
-    if path.is_symlink():
+    if is_link(path):
         raise Problem("unsafe_path", "图集输入不能是链接")
     directory = path if path.is_dir() else path.parent
     if path.is_dir():
         pngs = []
         for child in directory.iterdir():
-            if child.is_symlink():
+            if is_link(child):
                 raise Problem("unsafe_path", "图集目录不能包含链接")
             if child.suffix.lower() == ".png":
                 pngs.append(child)

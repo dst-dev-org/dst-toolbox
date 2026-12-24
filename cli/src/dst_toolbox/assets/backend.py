@@ -10,13 +10,112 @@ from pathlib import Path
 
 from .. import __version__
 from ..errors import Problem
+from .files import is_link
+
+
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+
+    class _JobBasicLimits(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", wintypes.LARGE_INTEGER),
+            ("PerJobUserTimeLimit", wintypes.LARGE_INTEGER),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        ]
+
+    class _IoCounters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount",
+        )]
+
+    class _JobExtendedLimits(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _JobBasicLimits),
+            ("IoInfo", _IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _create_job = _kernel32.CreateJobObjectW
+    _create_job.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    _create_job.restype = wintypes.HANDLE
+    _set_job_limits = _kernel32.SetInformationJobObject
+    _set_job_limits.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    _set_job_limits.restype = wintypes.BOOL
+    _assign_job = _kernel32.AssignProcessToJobObject
+    _assign_job.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    _assign_job.restype = wintypes.BOOL
+    _terminate_job = _kernel32.TerminateJobObject
+    _terminate_job.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    _terminate_job.restype = wintypes.BOOL
+    _close_handle = _kernel32.CloseHandle
+    _close_handle.argtypes = [wintypes.HANDLE]
+    _close_handle.restype = wintypes.BOOL
+    _resume_process = ctypes.WinDLL("ntdll").NtResumeProcess
+    _resume_process.argtypes = [wintypes.HANDLE]
+    _resume_process.restype = ctypes.c_long
+
+
+def _windows_job(process):
+    if os.name != "nt":
+        return None
+    job = _create_job(None, None)
+    if not job:
+        return None
+    info = _JobExtendedLimits()
+    info.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+    if not _set_job_limits(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+        _close_handle(job)
+        return None
+    if not _assign_job(job, int(process._handle)):
+        _close_handle(job)
+        return None
+    return job
+
+
+def _resume_windows(process):
+    status = _resume_process(int(process._handle))
+    if status != 0:
+        raise OSError(f"NtResumeProcess failed: {status}")
+
+
+def _terminate_windows(process, job):
+    """Reap the complete Windows process tree before reporting a timeout."""
+    if job:
+        _terminate_job(job, 1)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        return
+    try:
+        subprocess.run([
+            "taskkill", "/PID", str(process.pid), "/T", "/F",
+        ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    process.kill()
+    process.wait()
 
 
 def _verify(binary):
     """Check the requested tool only, so a missing sampler cannot disable textures."""
     manifest = binary.parent.parent / "manifest.json"
     try:
-        if binary.is_symlink() or binary.parent.is_symlink() or manifest.is_symlink():
+        if is_link(binary) or is_link(binary.parent) or is_link(manifest):
             raise ValueError
         index = json.loads(manifest.read_text(encoding="utf-8"))
         if index["cli_version"] != __version__:
@@ -51,25 +150,43 @@ def resolve(root, name="ktech"):
 
 
 def invoke(binary, stage, args, timeout):
-    with subprocess.Popen(
-        [str(binary), *args],
-        cwd=stage,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=os.name == "posix",
-    ) as process:
-        try:
-            status = process.wait(timeout)
-        except subprocess.TimeoutExpired:
-            if os.name == "posix":
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-            else:
+    options = {
+        "cwd": stage,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "start_new_session": os.name == "posix",
+    }
+    if os.name == "nt":
+        # Bind the process to its job while still suspended, closing the
+        # create-to-assign race in which a short-lived child could escape.
+        options["creationflags"] = 0x00000004  # CREATE_SUSPENDED
+    with subprocess.Popen([str(binary), *args], **options) as process:
+        job = None
+        if os.name == "nt":
+            try:
+                job = _windows_job(process)
+                _resume_windows(process)
+            except BaseException:
                 process.kill()
-            raise Problem("backend_timeout", "原生后端执行超时", status=2, backend=binary.stem) from None
+                if job:
+                    _close_handle(job)
+                raise
+        try:
+            try:
+                status = process.wait(timeout)
+            except subprocess.TimeoutExpired:
+                if os.name == "posix":
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    _terminate_windows(process, job)
+                raise Problem("backend_timeout", "原生后端执行超时", status=2, backend=binary.stem) from None
+        finally:
+            if job:
+                _close_handle(job)
     return status
 
 
@@ -78,6 +195,6 @@ def run(binary, stage, args, timeout):
     if status:
         raise Problem("backend_failed", "ktech 执行失败", status=2, native_exit=status)
     result = stage / args[-1]
-    if not result.is_file() or result.is_symlink() or result.stat().st_nlink != 1:
+    if not result.is_file() or is_link(result) or result.stat().st_nlink != 1:
         raise Problem("backend_output_missing", "ktech 没有生成独立的结果文件", status=2)
     return result

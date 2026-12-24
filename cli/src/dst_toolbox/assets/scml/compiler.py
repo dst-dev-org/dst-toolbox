@@ -7,7 +7,7 @@ from ...errors import Problem
 from .. import backend
 from ..animation.manifest import FACINGS
 from ..animation.writer import encode_tracks, register
-from ..files import read_bytes
+from ..files import is_link, read_bytes
 from ..inspection import read_binary
 from ..symbols import bounds
 from ..validation import FrameIndex, check_references
@@ -134,9 +134,9 @@ def sample(path, stage, binary, timeout, *, allow_resize=False):
         )
     expected = {"build.xml", "animation.xml", "images.lst"}
     if (
-        out.is_symlink()
+        is_link(out)
         or {f.name for f in out.iterdir()} != expected
-        or any(not f.is_file() or f.is_symlink() or f.stat().st_nlink != 1 for f in out.iterdir())
+        or any(not f.is_file() or is_link(f) or f.stat().st_nlink != 1 for f in out.iterdir())
     ):
         raise Problem("backend_output_missing", "采样器输出不完整或含额外文件", status=2)
     try:
