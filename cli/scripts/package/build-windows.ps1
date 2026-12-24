@@ -6,7 +6,7 @@ Build, test and package the Windows x64 CLI in a new directory.
 Use -NativeRun to reuse a trusted ktech, krane and SCML build of this revision.
 The Lua parser, locked Python environment and runtime are always built afresh.
 .PARAMETER PreflightOnly
-Check directory operations and the real uv environment. The probe directory is
+Check directory operations, the real uv environment and junction support. The probe directory is
 kept. Choose a different new path for the full build.
 #>
 [CmdletBinding()]
@@ -85,6 +85,12 @@ try {
         [Console]::Error.WriteLine("preflight_uv_failed: $($_.Exception.Message)")
         exit 72
     }
+    try {
+        & (Join-Path $PSScriptRoot 'check-junction.ps1') -Root $tmp -Python $venvPython
+    } catch {
+        [Console]::Error.WriteLine("preflight_junction_failed: $($_.Exception.Message)")
+        exit 73
+    }
     if ($PreflightOnly) {
         Write-Output 'preflight_ok: Kept the probe directory. Use a different new path for the full build.'
         return
@@ -92,7 +98,10 @@ try {
 
     $cli = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
     $ktech = Join-Path $cli 'scripts\ktech'
-    $null = Get-Command cargo.exe
+    if (-not (Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+        [Console]::Error.WriteLine('preflight_toolchain_failed: cargo.exe was not found.')
+        exit 74
+    }
     Invoke-Checked $Uv @(
         'pip', 'install', '--python', $venvPython, '--only-binary', ':all:', '--require-hashes',
         '-r', (Join-Path $PSScriptRoot 'requirements-windows.txt')
@@ -111,6 +120,7 @@ try {
         $native = $Run
         if ($SourceCache) { $env:DST_SOURCE_CACHE = $SourceCache }
         & (Join-Path $ktech 'build-windows.ps1') -Run $Run -Python $venvPython
+        if ($LASTEXITCODE -in 74, 75) { exit $LASTEXITCODE }
         & (Join-Path $cli 'native\scml\build-windows.ps1') -Run $Run -Python $venvPython
     }
 

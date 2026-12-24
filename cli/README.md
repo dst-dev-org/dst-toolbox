@@ -80,7 +80,9 @@ python3 scripts/package/handoff.py finish --completed /absolute/path/mac-run
 - 复用已完成的交接构建时，将 `--work` 换为 `--completed`，指向保留原始 `src/` 和 `build/` 的验收目录。须有交接脚本生成的 `build/handoff.json` 收据，提交号和归档摘要均须匹配。脚本核对源码、归档与安装目录后重新运行自检。
 - 含 `legacy` 来源的未完成任务只能用 `status` 查看，或在 Mac 上用 `mac --replace <当前 QA OID> --work <新目录>` 替换。提交号取自 `status` 的 `qa` 字段。
 - 本地参数、路径、收据或预检失败不会更新远端任务。Windows 构建或自检、Mac 反向自检运行失败或超时时，脚本尝试回传阶段和错误码。回传失败时保留原始错误，并在 stderr 提示 `failure_report_not_sent`。
-- 两端构建入口先测试目录写读、改名、删除及真实 uv 虚拟环境。单独探测可用 `scripts/package/build-macos.sh "$probe" --preflight-only` 或 `.\scripts\package\build-windows.ps1 -Run $probe -PreflightOnly`。探测目录保留，正式构建另选新路径。目录操作失败为 `preflight_directory_failed`，环境创建或启动失败为 `preflight_uv_failed`。
+- 两端构建入口先测试目录读写、改名和删除（退出 71，`preflight_directory_failed`），再用 uv 创建并启动虚拟环境（退出 72，`preflight_uv_failed`）。单独预检可用 `scripts/package/build-macos.sh "$probe" --preflight-only` 或 `.\scripts\package\build-windows.ps1 -Run $probe -PreflightOnly`。探测目录保留，正式构建另选新路径。
+- Windows 单独预检和完整构建都由 `pwsh` 与虚拟环境中的 Python 分别创建、读取并删除目录联接点（Junction）。任一探测失败即退出 73（`preflight_junction_failed`）。探测日志只记录能力结果和各自 `whoami` 子进程报告的完整性 SID，SID 仅供诊断。
+- Windows 完整构建另查工具链（退出 74，`preflight_toolchain_failed`）。从源码构建 ktools 时会实际运行 MinGW Make，确认其使用选定的 Git `sh.exe`（退出 75，`preflight_shell_failed`），不再创建 `gitbin` 联接点。以上 71–75 均为构建脚本的失败退出码。`handoff.py` 遇到这些预检失败时退出 1，在 JSON 的 `error` 字段返回对应错误码，不更新远端 QA 任务。
 
 ## 用自制样例验证转换
 

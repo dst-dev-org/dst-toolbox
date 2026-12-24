@@ -37,47 +37,75 @@ if (-not $Python) { $Python = Join-Path $Run 'env\Scripts\python.exe' }
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) { throw 'Python 3.13 environment not found; pass -Python or create $Run/env first.' }
 $Python = (Resolve-Path -LiteralPath $Python).Path
 $env:DST_PYTHON = $Python
-if (-not $MingwRoot) {
-    $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
-    if ($gcc) { $MingwRoot = Split-Path (Split-Path $gcc.Source -Parent) -Parent }
-}
-if (-not $MingwRoot -or -not (Test-Path -LiteralPath (Join-Path $MingwRoot 'bin\gcc.exe'))) { throw 'Set MINGW_ROOT to a WinLibs MinGW-w64 x64 UCRT toolchain.' }
-$MingwRoot = (Resolve-Path -LiteralPath $MingwRoot).Path
-$mingwBin = Join-Path $MingwRoot 'bin'
-foreach ($tool in 'gcc.exe', 'g++.exe', 'ar.exe', 'ranlib.exe', 'mingw32-make.exe', 'objdump.exe', 'pkgconf.exe') {
-    if (-not (Test-Path -LiteralPath (Join-Path $mingwBin $tool))) { throw "Missing MinGW tool: $tool" }
-}
-if (-not $GitBash) {
-    $x86ProgramFiles = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-    $candidates = @((Join-Path $env:ProgramFiles 'Git\bin\bash.exe'))
-    if ($x86ProgramFiles) { $candidates += Join-Path $x86ProgramFiles 'Git\bin\bash.exe' }
-    foreach ($candidate in $candidates) { if (Test-Path -LiteralPath $candidate) { $GitBash = $candidate; break } }
-}
-if (-not $GitBash -or -not (Test-Path -LiteralPath $GitBash -PathType Leaf)) { throw 'Set GIT_BASH to Git for Windows bash.exe.' }
-$GitBash = (Resolve-Path -LiteralPath $GitBash).Path
-if (-not $Cmake) { $command = Get-Command cmake.exe -ErrorAction SilentlyContinue; if ($command) { $Cmake = $command.Source } }
-if (-not $Ninja) { $command = Get-Command ninja.exe -ErrorAction SilentlyContinue; if ($command) { $Ninja = $command.Source } }
-if (-not $Cmake -or -not (Test-Path -LiteralPath $Cmake -PathType Leaf)) { throw 'CMake was not found; pass -Cmake or put it on PATH.' }
-if (-not $Ninja -or -not (Test-Path -LiteralPath $Ninja -PathType Leaf)) { throw 'Ninja was not found; pass -Ninja or put it on PATH.' }
-$Cmake = (Resolve-Path -LiteralPath $Cmake).Path
-$Ninja = (Resolve-Path -LiteralPath $Ninja).Path
+try {
+    if (-not $MingwRoot) {
+        $gcc = Get-Command gcc.exe -ErrorAction SilentlyContinue
+        if ($gcc) { $MingwRoot = Split-Path (Split-Path $gcc.Source -Parent) -Parent }
+    }
+    if (-not $MingwRoot -or -not (Test-Path -LiteralPath (Join-Path $MingwRoot 'bin\gcc.exe'))) { throw 'Set MINGW_ROOT to a WinLibs MinGW-w64 x64 UCRT toolchain.' }
+    $MingwRoot = (Resolve-Path -LiteralPath $MingwRoot).Path
+    $mingwBin = Join-Path $MingwRoot 'bin'
+    foreach ($tool in 'gcc.exe', 'g++.exe', 'ar.exe', 'ranlib.exe', 'mingw32-make.exe', 'objdump.exe', 'pkgconf.exe') {
+        if (-not (Test-Path -LiteralPath (Join-Path $mingwBin $tool))) { throw "Missing MinGW tool: $tool" }
+    }
+    if (-not $GitBash) {
+        $x86ProgramFiles = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+        $candidates = @((Join-Path $env:ProgramFiles 'Git\bin\bash.exe'))
+        if ($x86ProgramFiles) { $candidates += Join-Path $x86ProgramFiles 'Git\bin\bash.exe' }
+        foreach ($candidate in $candidates) { if (Test-Path -LiteralPath $candidate) { $GitBash = $candidate; break } }
+    }
+    if (-not $GitBash -or -not (Test-Path -LiteralPath $GitBash -PathType Leaf)) { throw 'Set GIT_BASH to Git for Windows bash.exe.' }
+    $GitBash = (Resolve-Path -LiteralPath $GitBash).Path
+    if (-not $Cmake) { $command = Get-Command cmake.exe -ErrorAction SilentlyContinue; if ($command) { $Cmake = $command.Source } }
+    if (-not $Ninja) { $command = Get-Command ninja.exe -ErrorAction SilentlyContinue; if ($command) { $Ninja = $command.Source } }
+    if (-not $Cmake -or -not (Test-Path -LiteralPath $Cmake -PathType Leaf)) { throw 'CMake was not found; pass -Cmake or put it on PATH.' }
+    if (-not $Ninja -or -not (Test-Path -LiteralPath $Ninja -PathType Leaf)) { throw 'Ninja was not found; pass -Ninja or put it on PATH.' }
+    $Cmake = (Resolve-Path -LiteralPath $Cmake).Path
+    $Ninja = (Resolve-Path -LiteralPath $Ninja).Path
 
-$env:TEMP = Join-Path $Run 'tmp'
-$env:TMP = $env:TEMP
-$env:TMPDIR = $env:TEMP
-$gitRoot = Split-Path (Split-Path $GitBash -Parent) -Parent
-$gitUsrBin = Join-Path $gitRoot 'usr\bin'
-if (-not (Test-Path -LiteralPath (Join-Path $gitUsrBin 'sh.exe'))) { $gitUsrBin = Split-Path $GitBash -Parent }
-$env:PATH = "$Run\bin;$mingwBin;$Run\env\Scripts;$gitUsrBin;$env:PATH"
-$make = Join-Path $mingwBin 'mingw32-make.exe'
-$objdump = Join-Path $mingwBin 'objdump.exe'
-$ar = Join-Path $mingwBin 'ar.exe'
-$ranlib = Join-Path $mingwBin 'ranlib.exe'
+    $env:TEMP = Join-Path $Run 'tmp'
+    $env:TMP = $env:TEMP
+    $env:TMPDIR = $env:TEMP
+    $gitRoot = Split-Path (Split-Path $GitBash -Parent) -Parent
+    $gitUsrBin = Join-Path $gitRoot 'usr\bin'
+    if (-not (Test-Path -LiteralPath (Join-Path $gitUsrBin 'sh.exe'))) { $gitUsrBin = Split-Path $GitBash -Parent }
+    $env:PATH = "$Run\bin;$mingwBin;$Run\env\Scripts;$gitUsrBin;$env:PATH"
+    $make = Join-Path $mingwBin 'mingw32-make.exe'
+    $objdump = Join-Path $mingwBin 'objdump.exe'
+    $ar = Join-Path $mingwBin 'ar.exe'
+    $ranlib = Join-Path $mingwBin 'ranlib.exe'
+    $gitShell = Join-Path $gitUsrBin 'sh.exe'
+    if (-not (Test-Path -LiteralPath $gitShell -PathType Leaf)) { throw 'Git sh.exe was not found.' }
+} catch {
+    [Console]::Error.WriteLine("preflight_toolchain_failed: $($_.Exception.Message)")
+    exit 74
+}
 $pkgConfig = Join-Path $Run 'bin\pkg-config.exe'
 if (-not (Test-Path -LiteralPath $pkgConfig)) { Copy-Item -LiteralPath (Join-Path $mingwBin 'pkgconf.exe') -Destination $pkgConfig }
-$gitLink = Join-Path $Run 'gitbin'
-if (-not (Test-Path -LiteralPath $gitLink)) { New-Item -ItemType Junction -Path $gitLink -Target $gitUsrBin | Out-Null }
-$shellArg = (Join-Path $gitLink 'sh.exe').Replace('\', '/')
+
+# A basename keeps "Program Files" out of makefile expansion. Do not create
+# a directory junction to the Git installation or accept a different sh.exe.
+$shellArg = 'sh.exe'
+$previousShell = $env:DST_EXPECTED_SH
+try {
+    if ((Get-Command $shellArg -CommandType Application).Source -ne $gitShell) {
+        throw 'The selected Git sh.exe is shadowed on PATH.'
+    }
+    $env:DST_EXPECTED_SH = $gitShell.Replace('\', '/')
+    $probeDir = Join-Path $Run 'tmp\make-shell'
+    New-Item -ItemType Directory -Path $probeDir | Out-Null
+    $recipe = Join-Path $PSScriptRoot 'check-shell.mk'
+    $result = & $make --no-print-directory -C $probeDir -f $recipe "SHELL=$shellArg" check
+    if ($LASTEXITCODE -ne 0 -or $result -cnotcontains 'git_shell_ok') {
+        throw 'MinGW Make could not run the selected Git sh.exe.'
+    }
+    Write-Output 'git_shell_ok'
+} catch {
+    [Console]::Error.WriteLine("preflight_shell_failed: $($_.Exception.Message)")
+    exit 75
+} finally {
+    $env:DST_EXPECTED_SH = $previousShell
+}
 $makeArg = $make.Replace('\', '/')
 $runArg = $Run.Replace('\', '/')
 $mingwArg = $MingwRoot.Replace('\', '/')

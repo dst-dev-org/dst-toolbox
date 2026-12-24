@@ -22,6 +22,13 @@ REPO = Path(__file__).resolve().parents[3]
 CODE = "refs/heads/integration/cross-platform"
 QA = "refs/heads/qa/cross-platform"
 ALLOWED = {"task.json", "mac.zip", "windows.zip"}
+PREFLIGHT_CODES = {
+    71: "preflight_directory_failed",
+    72: "preflight_uv_failed",
+    73: "preflight_junction_failed",
+    74: "preflight_toolchain_failed",
+    75: "preflight_shell_failed",
+}
 PHASES = {"waiting_windows", "windows_failed", "waiting_mac", "mac_failed", "matched"}
 
 
@@ -112,7 +119,7 @@ def build(work, cli, host):
         except Problem as exc:
             raise Failure("build_timeout" if exc.code == "backend_timeout" else "build_failed") from None
     if status:
-        raise Failure({71: "preflight_directory_failed", 72: "preflight_uv_failed"}.get(status, "build_failed"))
+        raise Failure(PREFLIGHT_CODES.get(status, "build_failed"))
 
 
 # Only failures from an actual run may advance a remote task.
