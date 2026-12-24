@@ -38,7 +38,7 @@ def resolve(root, name="ktech"):
             root = bundled
     if not root or not Path(root).is_absolute():
         raise Problem(
-            "backend_required", "用 --backend-root 指定 ktech 所在的绝对目录", status=2, available=False
+            "backend_required", f"用 --backend-root 指定 {name} 所在的绝对目录", status=2, available=False
         )
     binary = Path(root) / (name + ".exe" if os.name == "nt" else name)
     if not binary.is_file() or not os.access(binary, os.X_OK):

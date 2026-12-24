@@ -156,16 +156,38 @@ def verify(output, run):
     call("assets", "batch", art, "--to", "tex", "--out", "textures", *rgba)
     call("assets", "batch", "textures", "--to", "png", "--out", "pictures")
     assert digest(work / "pictures/body.png") == digest(work / "icon.png")
+    call("assets", "image", art / "body.png", "--preset", "inventory", "--out", "inventory.png")
+    call("assets", "anim", "edit", "demo.zip", "--animation", "idle", "--fps", "20",
+         "--translate", "3", "-1", "--out", "moved.zip")
+    mod = work / "测试模组"
+    mod.mkdir()
+    shutil.copy(work / "demo.zip", mod / "demo.zip")
+    (mod / "modmain.lua").write_text('Asset("ANIM", "demo.zip")', encoding="utf-8")
+    assert call("assets", "catalog", mod, "--query", "idle")["total"] == 1
+    assert call("assets", "audit", mod)["calls"] == 1
+    (mod / "modmain.lua").write_text('Asset("ANIM", "absent.zip")', encoding="utf-8")
+    call("assets", "audit", mod, status=1, code="asset_issues")
+    wiki = work / "knowledge/wiki"
+    wiki.mkdir(parents=True)
+    (wiki / "index.md").write_text("---\ntype: index\n---\n# Guide\n## One\nhello\n", encoding="utf-8")
+    call("wiki", "read", "index#one", "--knowledge-root", wiki.parent)
+    call("wiki", "search", "idle", "--knowledge-root", wiki.parent, status=2, code="index_missing")
+    assert not (wiki.parent / "output").exists()
+    call("source", "query", "call", "test", "--source-root", mod, "--snapshot-root", work,
+         status=2, code="index_missing")
+    call("selftest", "--out", "exchange")
+    assert call("selftest", "--compare", "exchange", source=True)["matched"]
     (work / "invalid.tex").write_bytes(b"KTEX")
     call("assets", "validate", "invalid.tex", status=1)
     for name in TOOLS:
+        action = "assets.audit" if name == "fullmoon-dst" else "assets.anim.unpack"
         binary = broken / "backend" / name
         binary.write_bytes(b"changed")
-        call("doctor", "--for", "assets.anim.unpack", program=broken / cli.name, status=2, code="backend_integrity")
-        call("--backend-root", binary.parent / ".." / "backend", "doctor", "--for", "assets.anim.unpack",
+        call("doctor", "--for", action, program=broken / cli.name, status=2, code="backend_integrity")
+        call("--backend-root", binary.parent / ".." / "backend", "doctor", "--for", action,
              program=broken / cli.name, status=2, code="backend_integrity")
         binary.unlink()
-        call("doctor", "--for", "assets.anim.unpack", program=broken / cli.name, status=2, code="backend_unavailable")
+        call("doctor", "--for", action, program=broken / cli.name, status=2, code="backend_unavailable")
         shutil.copy(root / "backend" / name, binary)
     (broken / "manifest.json").unlink()
     call("assets", "validate", "rig.zip", program=broken / cli.name)

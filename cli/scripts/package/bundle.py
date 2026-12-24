@@ -18,7 +18,8 @@ SAMPLER = CLI_ROOT / "native/scml"
 sys.path.insert(0, str(CLI_ROOT / "src"))
 from dst_toolbox import __version__
 
-TOOLS = ("ktech", "krane", "klei-scml-stage")
+TOOLS = ("ktech", "krane", "klei-scml-stage", "fullmoon-dst")
+SCRIPTS = CLI_ROOT.parent / "scripts"
 STEM = f"dst-toolbox-{__version__}-macos-arm64"
 
 
@@ -76,7 +77,8 @@ def notices(run, dest):
     tiny = (run / "sampler/upstream/src/app/scml/tinyxml.h").read_bytes()
     (dest / "TinyXML.txt").write_bytes(tiny[:tiny.index(b"*/") + 2])
     shutil.copyfile(Path(sysconfig.get_path("stdlib")) / "LICENSE.txt", dest / "Python.txt")
-    for package in ("pyinstaller", "pillow", "defusedxml"):
+    shutil.copyfile(SCRIPTS / "fullmoon-dst/Cargo.lock", dest / "fullmoon-dst-Cargo.lock")
+    for package in ("pyinstaller", "pillow", "defusedxml", "pyyaml"):
         dist = metadata.distribution(package)
         license_file, = [p for p in dist.files if p.name in ("LICENSE", "COPYING.txt")]
         shutil.copyfile(dist.locate_file(license_file), dest / f"{package}.txt")
@@ -91,6 +93,8 @@ def freeze(run, output):
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--onedir", "--target-arch", "arm64",
         "--paths", CLI_ROOT / "src", "--additional-hooks-dir", HERE / "hooks",
+        "--paths", SCRIPTS / "tools", "--paths", SCRIPTS / "tools/source",
+        "--paths", SCRIPTS / "tools/wiki", "--paths", SCRIPTS / "tools/verify",
         "--specpath", work, "--workpath", work, "--distpath", work / "dist",
         "--name", "dst-toolbox", CLI_ROOT / "bin/dst-toolbox",
     ], cwd=CLI_ROOT, check=True)

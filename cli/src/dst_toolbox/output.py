@@ -23,9 +23,21 @@ def text_lines(report):
         yield "依赖  " + ", ".join(data["requires"])
         yield "只读格式  " + ", ".join(data["formats"])
         yield "转换依赖  Pillow, ktech  ·  XML 需要 defusedxml  ·  SCML 需要 klei-scml-stage，反编译另需 krane"
+    elif command == "selftest":
+        yield f"{data['platform']} {data['machine']}  ·  {len(data['checks'])} 项通过"
+        for item in report["artifacts"]:
+            yield "  " + item["path"]
+        if report["warnings"]:
+            yield "警告  " + ", ".join(report["warnings"])
+    elif command in ("assets.catalog", "assets.audit", "wiki.read", "wiki.search", "source.query"):
+        yield json.dumps(data, ensure_ascii=False, indent=2)
+        if report["warnings"]:
+            yield "警告  " + ", ".join(report["warnings"])
     elif report["artifacts"]:
         if data.get("kind") == "batch":
             yield f"{command}  ·  {data['count']} 个文件 → {data['to'].upper()}"
+        elif data.get("kind") == "anim_edit":
+            yield f"{command}  ·  重算 {data['bounds_updated']} 帧包围盒"
         elif data.get("kind") == "build_edit":
             yield f"{command}  ·  {data['name']}  ·  {data['symbol_count']} 个 Symbol，{data['page_count']} 页"
         elif data.get("kind") == "binary":

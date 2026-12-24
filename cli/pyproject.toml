@@ -12,6 +12,7 @@ license-files = ["licenses/*"]
 
 [project.optional-dependencies]
 assets = ["Pillow>=10", "defusedxml>=0.7.1"]
+wiki = ["PyYAML==6.0.3"]
 
 [project.scripts]
 dst-toolbox = "dst_toolbox.cli:main"

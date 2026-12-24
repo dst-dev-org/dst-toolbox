@@ -208,9 +208,16 @@ def main():
     read = modes.add_parser("read")
     read.add_argument("targets", nargs="+")
     args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    rendered, status = request(args)
+    print(rendered, end="")
+    return status
+
+
+def request(args):
+    """Return the same bounded wire report for script and unified CLI callers."""
     if args.mode == 'search':
         args.index = args.index or args.wiki_root.resolve().parent / 'output/wiki/index.json'
-    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     report = {"report_version": 1, "mode": args.mode, "truncated": False, "omitted": 0}
     if args.mode == "search":
         if not 1 <= len(args.goals) <= 10 or not 1 <= args.limit <= 50:
@@ -232,8 +239,7 @@ def main():
         report.update({"results": read_targets(args.wiki_root, args.targets, args.build),
                        "index_state": "not-used; current Markdown read", "next": "inspect emitted ranges and citations; unreturned chapters remain unread"})
     rendered = bounded(report, args.max_bytes)
-    print(rendered, end="")
-    return 1 if report.get("index_state") == "stale" else 0
+    return rendered, 1 if report.get("index_state") == "stale" else 0
 
 
 if __name__ == "__main__":

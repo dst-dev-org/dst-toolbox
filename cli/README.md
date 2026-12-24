@@ -1,4 +1,4 @@
-# DST Toolbox 美术资源 CLI
+# DST Toolbox CLI
 
 以下命令在仓库的 `cli/` 下执行。版本 `0.6.0.dev1`，JSON 报告主版本为 1。仅用可信素材和后端。转换写入新目标，父目录须已存在。运行时无需 Steam Mod Tools，也不会自动下载后端。
 
@@ -23,7 +23,7 @@ Skill 把 `--json` 放在首位。stdout 输出一行 UTF-8 JSON，按 `report_v
 
 ## 在 macOS arm64 独立重建
 
-从完整仓库检出构建。需要 Xcode Command Line Tools、可用的 macOS SDK、CMake、uv、CPython 3.13 和网络。本机验证使用 CMake 3.31.10。构建目录使用新的绝对路径，不含空白或逗号。有多套工具时可通过 `PYTHON`、`CMAKE` 指定绝对路径。
+从完整仓库检出构建。需要 Xcode Command Line Tools、可用的 macOS SDK、CMake、uv、CPython 3.13、Cargo 和网络。本机验证使用 CMake 3.31.10。Rust 版本由[工具链文件](../scripts/fullmoon-dst/rust-toolchain.toml)锁定。构建目录使用新的绝对路径，不含空白或逗号。有多套工具时可通过 `PYTHON`、`CMAKE` 指定绝对路径。
 
 ```sh
 work="$(mktemp -d /tmp/dst-toolbox.XXXXXXXX)"
@@ -34,11 +34,11 @@ scripts/package/build-macos.sh "$run"
 
 [构建入口](scripts/package/build-macos.sh) 在 `$run` 下新建环境，按[依赖锁](scripts/package/requirements-macos.txt)安装 wheel。[采样器](native/scml/)核对 Klei 文件的 Git 对象和 SHA-256，再在临时副本上应用补丁。[原生工具](scripts/ktech/)共用一次编译的 ImageMagick、libpng 和 ktools 源码。可用 `DST_SOURCE_CACHE` 指向仅含 `ktools.tar.gz`、`ImageMagick.tar.gz`、`libpng.tar.gz` 的本地目录，仍校验摘要。获取失败时检查来源、网络和校验值，换新目录重试。
 
-构建依次运行 196 组 mip 尺寸检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置三个原生程序，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。尚未完成异机、Windows、签名公证或对外分发审核，详见[第三方声明](../NOTICE)。
+构建依次运行 196 组 mip 尺寸检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置 ktech、krane、klei-scml-stage 和 fullmoon-dst，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。尚未完成异机、Windows、签名公证或对外分发审核，详见[第三方声明](../NOTICE)。本地包带有 PyYAML、fullmoon-dst 和 Rust 依赖锁。对外分发前仍需逐项核对 Rust 传递依赖的许可与对应源码。
 
 ## 用自制样例验证转换
 
-继续在同一个 shell 内执行。源码入口通过绝对路径选择后端，归档入口自动检查随包清单。Python 安装入口也在 [pyproject.toml](pyproject.toml) 中，`assets` 额外依赖只包含 Pillow 和 defusedxml。安装 Python 包不会附带原生工具。
+继续在同一个 shell 内执行。源码入口通过绝对路径选择后端，归档入口自动检查随包清单。Python 安装入口也在 [pyproject.toml](pyproject.toml) 中，`assets` 额外依赖只包含 Pillow 和 defusedxml。Wiki 额外依赖 `wiki` 提供 PyYAML。仅安装 Python 包不会附带原生工具、旧查询脚本和自检样例。
 
 ```sh
 run_dst_assets() {
@@ -123,6 +123,58 @@ run_dst_assets assets batch "$work/pages" --to png --out "$work/restored"
 
 - 预览读取 XML 同目录的 TEX，绘制元素编号、名称和左上原点的半开像素框。图例中的非 ASCII 字符转义，长名截短，完整名称在 `data.elements`。UV 不确定时自动并列可用候选，返回 `uv_policy_unknown` 警告。可指定 `--uv-policy klei-half` 或 `edges`，预览不改变拆图策略。
 - 批量转换只读一层目录，按规范化输出名排序，忽略无关扩展名。仅 `--to tex` 接受 `--compression` 和 `--no-mipmaps`。上限为 256 个文件、128 MiB 总输入、64 Mi 总像素。目标重名在转换前拒绝。单项错误继续收集，超出总预算后剩余项标为 `skipped`。检查 `data.items` 和 `data.published`，只有整批成功才写出新目录。
+
+## 模组资源检查与检索
+
+```sh
+run_dst_assets doctor --for assets.audit
+run_dst_assets assets catalog "$work/atlas" --query body
+run_dst_assets assets catalog "$work/atlas" --kind atlas --offset 0 --limit 20
+run_dst_assets assets audit /absolute/path/to/mod
+```
+
+- 两个命令都只读，按规范化路径递归扫描，忽略点开头的文件和目录，拒绝链接、联接点和跨平台重名。扫描前选定资源或模组根，排除无关工程和不可信压缩包。最多 5 万个目录项、1 GiB 静图和动画包、10 万条动作、Symbol 与元素记录。仅解析受支持的 ZIP、XML 和 TEX。XML 按单页 Atlas 检查，其他用途 XML 需甄别。
+- `catalog` 按路径、Bank、动作、Build、Symbol 或图集元素名做不区分大小写的子串搜索。`--kind` 可选 `combined`、`build`、`anim`、`atlas`、`texture`。默认每页 100 项，上限 500，用 `next_offset` 续查。发现损坏文件仍可查其余条目，`issues` 最多列出前 200 项，另看 `issue_count`。不生成磁盘索引。
+- `audit` 额外调用 fullmoon-dst 静态解析 Lua，不执行模组代码。检查直接 `Asset` 声明、`SetBank`、`SetBuild`、`PlayAnimation`、`PushAnimation`、`OverrideSymbol` 的来源和 Symbol、图集注册与同一函数中明确的物品栏图集和图名赋值。最多 2000 个 Lua 文件，每个 2 MiB，总计 64 MiB。返回相对路径、行号和问题码。有已识别的本地错误时退出 1，`data.issues` 优先列出错误，最多 500 项。
+- 只在同一函数和接收者上关联明确的 Bank 与播放调用。部分解析只核对直接的 `Asset` 声明。外部 Build、动态值和重名需人工消歧。检查 `warnings` 和 `not_checked`，即使退出 0 也不能保证运行时正确。`unused_candidates` 仅表示静态扫描未发现引用，切勿据此直接删除资源。
+
+## 图片预处理与动画编辑
+
+```sh
+run_dst_assets assets image examples/scml/art/body.png --preset inventory --padding 2 --out "$work/inventory.png"
+run_dst_assets assets image examples/scml/art/spark.png --size 96x64 --trim --flip-x --fit cover --out "$work/spark.png"
+run_dst_assets assets anim edit "$work/rig.zip" --bank demo_bank --animation swing --facing right --rename wave --fps 30 --scale 1.25 --translate 3 -4 --out "$work/wave.zip"
+run_dst_assets assets anim edit "$work/crystal.zip" --pivot body 16 52 --out "$work/anchor.zip"
+run_dst_assets assets anim diff "$work/crystal.zip" "$work/anchor.zip" --out "$work/anchor-delta"
+```
+
+- `image` 只需 Pillow。`--preset inventory`、`map`、`portrait` 分别为 64、32、256 像素的正方形工作画布，可按项目用 `--size WxH` 替换。先按需裁掉透明边和水平或垂直镜像（`--flip-x`、`--flip-y`），再等比缩放居中。默认 `contain` 全部容纳，`cover` 居中裁切。`--padding` 在四边保留透明像素。默认 Lanczos，像素画可选 `--nearest`。
+- `anim edit` 使用标准库处理包含 BILD 和纹理页的 ZIP。按名称选唯一动作，Bank、方向用于消歧，方向位共享的轨道一起变化。帧率只改播放速度。矩阵先绕世界原点等比缩放再平移，向右、向下为正。重复 `--hide-layer 名称` 从新包移除指定层的元素。事件、剩余层的深度与 TEX 原样保留，受影响的帧重新计算包围盒。
+- `--pivot SYMBOL X Y` 按每张图左上角的像素坐标调整该 Symbol 的全部帧，允许越界。即使同时选了动作，其他引用该 Symbol 的动作也会更新。纯 Build 仅支持枢轴编辑。拒绝共享顶点区间，未重采样动画或生成新纹理。发布前用 `validate`、`anim diff` 和客户端分别核对。
+
+## 本机自检与两端交换
+
+```sh
+run_dst_assets selftest
+run_dst_assets selftest --out "$work/exchange"
+run_dst_assets selftest --compare "$work/exchange" --out "$work/repeated"
+```
+
+默认只用临时目录。加 `--out` 写出 7 个自制样本和 `report.json`。将整个目录传给同一修订的另一台机器，用 `--compare` 指向收到的目录，另选新目录输出并传回。先校验收到的文件清单与摘要，再解码对照图标、图集、动画和装备，严格拆包回编 2 帧与 24 帧 SCML，检查轨道、矩阵和可见像素。比较成功时 `matched` 为 true，未比较时为 null。摘要只校验传输完整性。限定可信样本，静态自检不覆盖游戏显示、签名或实际跨机运行。
+
+## 只读 Wiki 与源码查询
+
+使用完整源码仓或独立运行目录。以下路径为占位符。知识根 K 须包含 wiki 和导航。未传 `--knowledge-root` 时沿用 `~/.dst-wiki/config.json` 的 `knowledge_root`。不扫描邻仓、修改配置、生成索引或切换快照。
+
+```sh
+run_dst_assets wiki read "reference/components/finiteuses#典型接入" --knowledge-root "$K"
+run_dst_assets wiki search "工具耐久" --knowledge-root "$K" --limit 5
+run_dst_assets source query definition DoDelta --snapshot-root "$SNAPSHOT" --source-root "$SCRIPTS" --limit 5
+```
+
+- `wiki read` 直接读 1–5 个章节，不依赖缓存。`wiki search` 读取 K/output/wiki/index.json 或 `--index`，可选 `--type`、`--path`、`--history`。两个命令均支持 `--build` 和 `--max-bytes`，需要 PyYAML。
+- `source query` 需要已有源码索引快照及对应的 scripts 目录。可显式指定历史目录，缺省时用 K/raw/current/scripts。分类支持 `definition`、`call`、`component`、`event`、`prefab`、`target`。可选 `--path`、`--kind`、`--limit`、`--max-bytes`。只查已有索引无需 Rust 编译器。
+- 保留 `data.native_report` 和 `data.native_exit`。字节预算作用于原报告。索引过期返回 `index_stale` 和退出码 2，原退出码 1。缺索引返回 `index_missing`，按需回到 Markdown 或源码。无匹配、截断、旧快照和有限覆盖都不足以证明某个机制不存在。
 
 ## 单独复测
 

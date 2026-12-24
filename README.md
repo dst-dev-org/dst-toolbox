@@ -2,12 +2,16 @@
 
 提供美术资源处理、DST Lua 5.1 提取、索引、校验和 LuaCATS／fork 维护工具。普通模组开发、Markdown 查询与案例／陷阱增修不要求本仓。原 scripts 布局保留，所有知识输入从显式参数或用户 `~/.dst-wiki/config.json` 定位，四仓无需相邻。
 
-当前开放专服测试与美术 CLI 专项。其他一般功能演进仍冻结。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
+当前开放专服测试、美术 CLI 和只读查询接入。其他一般功能演进仍冻结。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
 
-## 美术资源 CLI
+## 统一 CLI
 
-[cli/](cli/README.md) 支持 ZIP、ANIM、BILD、KTEX 检查，JSON 帧动画创作、SCML 转换和 Build 换皮。Python 3.11+ 可直接查看能力。转换依赖和 macOS arm64 本机构建见[使用说明](cli/README.md)。Wiki、源码索引和专服仍使用下方独立脚本，两个 Skill 均可独立安装。
+[cli/](cli/README.md) 支持 ZIP、ANIM、BILD、KTEX 检查，JSON 帧动画创作、SCML 转换和 Build 换皮。Python 3.11+ 可直接查看能力。转换依赖和 macOS arm64 本机构建见[使用说明](cli/README.md)。现有独立脚本继续可用，两个 Skill 均可独立安装。
 
+- [模组资源检查与检索](cli/README.md#模组资源检查与检索)静态核对 Lua 引用，按动作、图集或 Symbol 检索资源。
+- [图片预处理与动画编辑](cli/README.md#图片预处理与动画编辑)支持图标预设、缩放、枢轴、图层与帧率调整。
+- [本机自检与两端交换](cli/README.md#本机自检与两端交换)生成自制样例，复核另一台机器产生的结果。
+- [只读查询](cli/README.md#只读-wiki-与源码查询)复用原入口的章节读取、Wiki 搜索和源码索引查询。
 - [动画预览与比较](cli/README.md#动画预览与比较)支持单帧、PNG 序列、GIF、缩略图、装备组合、包围盒与图层标注，以及逐帧差异定位。
 - [二进制编辑与 Build 组合](cli/README.md#编辑-animbild-和组合-build)支持 ANIM、BILD 与完整记录 JSON 互转，以及 Build 拆分、合并和 Symbol 替换。
 - [图集预览和批量静图转换](cli/README.md#图集预览和批量静图转换)可对照候选 UV 框，按目录批量转换 PNG 和 TEX。

@@ -4,7 +4,7 @@ import argparse
 import platform
 import sys
 
-from . import __version__, assets
+from . import __version__, assets, queries, workflows
 from .assets import backend
 from .assets.anim import DIRECTIONS
 from .assets.atlas import xmlio
@@ -26,8 +26,11 @@ CONVERSIONS = (
     "assets.anim.diff",
 )
 ACTIONS = (
+    "wiki.read", "wiki.search", "source.query",
     "capabilities",
     "doctor",
+    "selftest",
+    "assets.catalog", "assets.audit", "assets.image", "assets.anim.edit",
     "assets.build.merge",
     "assets.build.split",
     "assets.build.replace",
@@ -81,7 +84,7 @@ def conversion_options(command, operation):
 
 
 def parser():
-    root = Parser(prog="dst-toolbox", description="DST Toolbox · 资源检查与转换")
+    root = Parser(prog="dst-toolbox", description="DST Toolbox · 美术资源、知识和源码查询")
     root.add_argument("--json", action="store_true", help="放在首位，输出一行 UTF-8 JSON")
     root.add_argument("--version", action="store_true", help="显示 CLI 版本")
     backend_option(root)
@@ -93,8 +96,15 @@ def parser():
         "--input-format", choices=("json", "scml"), help="指定 assets.anim.pack 输入类型"
     )
     doctor.add_argument("--for", dest="action", metavar="ACTION", help="例如 assets.validate")
+    probe = commands.add_parser("selftest", help="运行自制样例或比对另一主机的自检目录")
+    backend_option(probe)
+    probe.add_argument("--out", metavar="DIR")
+    probe.add_argument("--compare", metavar="DIR")
+    queries.register(commands)
     group = commands.add_parser("assets", help="读取、校验或转换资源")
     sub = group.add_subparsers(dest="area", required=True)
+    backend_option(workflows.scan_commands(sub))
+    workflows.image_command(sub)
     for name, help_text in [("inspect", "读取结构和摘要"), ("validate", "检查结构和引用")]:
         cmd = sub.add_parser(name, help=help_text)
         cmd.add_argument("file", metavar="FILE", help="ZIP、ANIM、BILD 或 KTEX 文件")
@@ -152,6 +162,7 @@ def parser():
             edit.add_argument("--override", required=True, action="append", metavar="TARGET=ZIP:SYMBOL")
     anim = sub.add_parser("anim", help="动画编译、反编译、预览与对比")
     ops = anim.add_subparsers(dest="operation", required=True)
+    workflows.edit_command(ops)
     pack = ops.add_parser("pack", help="JSON 或 SCML → 新 ZIP")
     conversion_options(pack, "pack")
     pack.add_argument("--allow-resize", action="store_true", help="SCML 使用 PNG 实际尺寸，保留像素枢轴")
@@ -179,11 +190,19 @@ def parser():
 
 
 def requirements(action, root):
+    if action == "selftest":
+        return requirements("assets.anim.unpack", root)
+    if action in ("wiki.read", "wiki.search", "source.query"):
+        queries.modules(action.startswith("wiki."))
+        return None
     if action and action.startswith("assets.atlas."):
         xmlio.xml_reader()
-    if action not in CONVERSIONS:
+    if action in ("assets.audit", "assets.catalog"):
+        xmlio.xml_reader()
+        return backend.resolve(root, "fullmoon-dst") if action == "assets.audit" else None
+    if action not in CONVERSIONS and action != "assets.image":
         return None
-    binary = backend.resolve(root)
+    binary = None if action == "assets.image" else backend.resolve(root)
     if action == "assets.anim.unpack":
         xmlio.xml_reader()
         backend.resolve(root, "krane")
@@ -206,14 +225,19 @@ def execute(args, report):
     if args.command == "capabilities":
         deps = {name: ["Pillow", "ktech"] if name in CONVERSIONS else []
                 for name in ACTIONS if name.startswith("assets.")}
+        deps.update({"wiki.read": ["PyYAML"], "wiki.search": ["PyYAML"], "source.query": []})
+        deps["assets.audit"] = ["defusedxml", "fullmoon-dst"]
+        deps["assets.catalog"] = ["defusedxml"]
+        deps["assets.image"] = ["Pillow"]
         deps["assets.anim.unpack"].extend(["defusedxml", "klei-scml-stage", "krane"])
+        deps["selftest"] = deps["assets.anim.unpack"].copy()
         for action, packages in deps.items():
             if action.startswith("assets.atlas."):
                 packages.append("defusedxml")
         return {
             "actions": ACTIONS,
             "requires": ["Python >= 3.11"],
-            "external_tools": ["ktech", "klei-scml-stage", "krane"],
+            "external_tools": ["ktech", "klei-scml-stage", "krane", "fullmoon-dst"],
             "scml_pack": ["Pillow", "ktech", "defusedxml", "klei-scml-stage"],
             "dependencies": deps,
             "xml_inspect": ["defusedxml"],
@@ -238,6 +262,43 @@ def execute(args, report):
             "action": args.action,
             "available": True,
         }, []
+    if args.command == "selftest":
+        requirements("selftest", root)
+        from . import selftest
+
+        commands = parser()
+
+        def run_example(values):
+            options = commands.parse_args(["assets", *map(str, values)])
+            options.backend_root = root
+            return execute(options, {"command": "assets." + ".".join(values[:2])})
+
+        data, report["artifacts"], warnings = selftest.run(args, run_example)
+        return data, warnings
+    if args.command in ("wiki", "source"):
+        return queries.run(args)
+    if args.area in ("audit", "catalog") and not args.file:
+        raise Problem("invalid_arguments", "请指定扫描目录", status=2)
+    if args.area == "audit":
+        from .assets.audit import audit
+
+        return audit(args, requirements(report["command"], root))
+    if args.area == "catalog":
+        from .assets.catalog import catalog
+
+        requirements(report["command"], root)
+        return catalog(args)
+    if args.area == "image":
+        requirements(report["command"], root)
+        from .assets import pictures
+
+        data, report["artifacts"], warnings = pictures.render(args)
+        return data, warnings
+    if args.area == "anim" and args.operation == "edit":
+        from .assets.animation import edit
+
+        data, report["artifacts"], warnings = edit.run(args)
+        return data, warnings
     if args.area == "build" and args.operation in ("merge", "split", "replace"):
         from .assets.symbols import edit
 
