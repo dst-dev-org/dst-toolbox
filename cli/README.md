@@ -77,7 +77,7 @@ python3 scripts/package/handoff.py finish --completed /absolute/path/mac-run
 每次命令主动同步一次。Mac 发布任务后 Windows 才执行，状态为 `waiting_mac` 时用原 Mac 目录反向比对，只有 `matched` 表示双向通过。独立的 `qa/cross-platform` 分支只保存任务摘要和自制样本。不会切换当前分支、强推或上传运行包与原始日志。并发推送被拒时重新查状态。
 
 - `mac` 默认使用远端集成分支最新提交，也可用 `--revision` 指定完整祖先提交。替换未结束的任务需要显式传 `--replace` 和当前 QA 提交号。
-- 已完成构建时，将 `--work` 换为 `--completed`，指向含原始 `src/` 和 `build/` 的可信验收目录。脚本核对源码、归档与安装目录，重新运行自检。失败时检查本地日志，修正环境后用新目录重试。Windows 和 Mac 反向检查失败只回传阶段和错误码。
+- 已完成构建时，将 `--work` 换为 `--completed`，指向含原始 `src/` 和 `build/` 的可信验收目录。脚本核对源码、归档与安装目录，重新运行自检。新构建在 `build/handoff.json` 记录提交号与归档摘要。旧版缺少该记录时，仅在人工确认来源后加 `--trust-legacy-build`，任务标明 `legacy`。已有记录不匹配时始终拒绝。失败时检查本地日志，修正环境后用新目录重试。Windows 和 Mac 反向检查失败只回传阶段和错误码。
 - 两端构建入口先测试目录写读、改名、删除及真实 uv 虚拟环境。单独探测可用 `scripts/package/build-macos.sh "$probe" --preflight-only` 或 `.\scripts\package\build-windows.ps1 -Run $probe -PreflightOnly`。探测目录保留，正式构建另选新路径。目录操作失败为 `preflight_directory_failed`，环境创建或启动失败为 `preflight_uv_failed`。
 
 ## 用自制样例验证转换

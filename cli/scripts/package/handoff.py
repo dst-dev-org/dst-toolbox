@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -106,38 +107,68 @@ def build(work, cli, host):
         raise Failure("build_failed")
 
 
+FAILURES = {
+    "preflight_directory_failed", "preflight_uv_failed", "build_failed", "invalid_work_path",
+    "revision_mismatch", "source_mismatch", "incomplete_verification", "missing_archive",
+    "archive_mismatch", "manifest_mismatch", "runtime_mismatch", "incomplete_qa", "selftest_failed",
+    "invalid_selftest", "sample_mismatch", "invalid_sample", "exchange_size", "invalid_exchange",
+    "missing_receipt", "receipt_mismatch", "mac_archive_mismatch", "git_failed", "local_error",
+}
+
+
+def validate_task(task, files):
+    phase = task["phase"]
+    hosts = {"mac"} if phase in ("waiting_windows", "windows_failed") else {"mac", "windows"}
+    fields = {"schema", "phase", "revision", "tree"} | hosts
+    if phase in ("mac_failed", "windows_failed"):
+        fields.add("failure")
+        require(isinstance(task.get("failure"), str) and task["failure"] in FAILURES, "invalid_failure")
+    if phase == "matched":
+        fields.add("reverse_checks")
+        require(task.get("reverse_checks") == len(data.PEER), "invalid_summary")
+    require(set(task) == fields and phase in PHASES and type(task["schema"]) is int and task["schema"] == 1
+            and all(re.fullmatch("[0-9a-f]{40}", task[key]) for key in ("revision", "tree")), "invalid_task")
+    require(set(files) == {"task.json"} | {host + ".zip" for host in hosts}, "unexpected_file")
+    for host in hosts:
+        summary = task[host]
+        win = host == "windows"
+        require(set(summary) == {"archive", "verified", "exchange", "checks", "provenance"} | ({"qa"} if win else set())
+                and summary["provenance"] in ("legacy", "built")
+                and re.fullmatch("[0-9a-f]{64}", summary["archive"])
+                and type(summary["verified"]) is int and summary["verified"] >= (83 if win else 84)
+                and summary["checks"] == len(data.PEER if win else data.LOCAL)
+                and (not win or summary["qa"] == 31), "invalid_summary")
+        raw = files[host + ".zip"]
+        require(data.digest(raw) == summary["exchange"], "exchange_mismatch")
+        data.samples(raw, host)
+
+
 def load(head):
     files = read_files(head)
     task = json.loads(files["task.json"])
-    require(task["schema"] == 1 and task["phase"] in PHASES
-            and re.fullmatch("[0-9a-f]{40}", task["revision"]), "invalid_task")
-    required = {"mac"} if task["phase"] in ("waiting_windows", "windows_failed") else {"mac", "windows"}
-    require(set(files) == {"task.json"} | {host + ".zip" for host in required}, "unexpected_file")
-    for host in required:
-        raw = files[host + ".zip"]
-        require(data.digest(raw) == task[host]["exchange"], "exchange_mismatch")
-        data.samples(raw, host)
-    require(set(task) <= {"schema", "phase", "revision", "tree", "mac", "windows", "failure", "reverse_checks"}
-            and re.fullmatch("[0-9a-f]{40}", task["tree"]), "invalid_task")
-    for host in required:
-        summary = task[host]
-        require(set(summary) == ({"archive", "verified", "exchange", "checks"} |
-                                 ({"qa"} if host == "windows" else set()))
-                and re.fullmatch("[0-9a-f]{64}", summary["archive"])
-                and type(summary["verified"]) is int
-                and summary["checks"] == (len(data.LOCAL) if host == "mac" else len(data.PEER))
-                and (host == "mac" or summary["qa"] == 31), "invalid_summary")
-    require(("reverse_checks" not in task and task["phase"] != "matched")
-            or (task["phase"] == "matched" and task["reverse_checks"] == len(data.PEER)), "invalid_summary")
+    validate_task(task, files)
     return task, files
 
 
 def save(head, task, files):
     files["task.json"] = data.encode(task)
+    validate_task(task, files)
     return publish(head, files, f"QA {task['revision'][:12]} {task['phase']}")
 
 
 def prepare(work, host, revision, reuse):
+    # Reject redirects before writing even the first source file or build log.
+    require(".." not in work.parts, "invalid_work_path")
+    for path in (*reversed(work.parents), work, work / "src", work / "build"):
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if (sys.platform == "darwin" and path in (Path("/tmp"), Path("/var")) and info.st_uid == 0
+                and path.resolve(strict=True) == Path("/private") / path.name):
+            continue
+        require(stat.S_ISDIR(info.st_mode) and not (getattr(info, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT), "invalid_work_path")
     if not reuse:
         require(not re.search(r"[\s,]", str(work)), "invalid_work_path")
         try:
@@ -148,6 +179,20 @@ def prepare(work, host, revision, reuse):
     cli = snapshot(revision, work, create=not reuse)
     if not reuse:
         build(work, cli, host)
+
+
+def provenance(work, revision, archive, fresh, trust_legacy):
+    """Prevent accidental mixing of a source snapshot and a different successful build."""
+    path = work / "build/handoff.json"
+    receipt = {"revision": revision, "archive": archive}
+    if fresh:
+        with path.open("xb") as stream:
+            stream.write(data.encode(receipt))
+    elif not path.exists():
+        require(trust_legacy, "missing_receipt")
+        return "legacy"
+    require(json.loads(path.read_bytes()) == receipt, "receipt_mismatch")
+    return "built"
 
 
 def execute(args):
@@ -175,20 +220,25 @@ def execute(args):
 
     try:
         prepare(work, host, revision, args.completed is not None)
+        verified = json.loads((work / "build/verify/verified.json").read_bytes())
+        origin = provenance(work, revision, verified["archive"], args.completed is None, args.trust_legacy_build)
         peer = None if args.action == "mac" else files["mac.zip" if host == "windows" else "windows.zip"]
         summary, raw = data.run(work, host, peer)
+        require(summary["archive"] == verified["archive"], "receipt_mismatch")
         if args.action == "finish":
-            require(summary["archive"] == task["mac"]["archive"], "mac_archive_mismatch")
+            require(summary["archive"] == task["mac"]["archive"]
+                    and origin == task["mac"]["provenance"], "mac_archive_mismatch")
             task["reverse_checks"] = summary["checks"]
             task["phase"] = "matched"
         else:
             files[host + ".zip"] = raw
-            task[host] = dict(summary, exchange=data.digest(raw))
+            task[host] = dict(summary, provenance=origin, exchange=data.digest(raw))
             if host == "windows":
                 task["phase"] = "waiting_mac"
     except (Failure, OSError, ValueError, TypeError, KeyError, BadZipFile, tarfile.TarError, subprocess.SubprocessError) as exc:
         if args.action != "mac":
-            task.update(phase=host + "_failed", failure=str(exc) if isinstance(exc, Failure) else "local_error")
+            code = str(exc) if isinstance(exc, Failure) and str(exc) in FAILURES else "local_error"
+            task.update(phase=host + "_failed", failure=code)
             save(head, task, files)
         raise
     task.pop("failure", None)
@@ -202,6 +252,8 @@ def main():
     for action in ("mac", "windows", "finish"):
         cmd = commands.add_parser(action)
         paths = cmd.add_mutually_exclusive_group(required=True)
+        cmd.add_argument("--trust-legacy-build", action="store_true",
+                         help="explicitly trust a pre-handoff build without a local receipt")
         paths.add_argument("--completed", type=Path, help="existing trusted directory with src/ and build/")
         if action != "finish":
             paths.add_argument("--work", type=Path, help="new directory under a writable build root")

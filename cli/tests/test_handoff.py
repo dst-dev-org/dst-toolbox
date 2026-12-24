@@ -69,12 +69,50 @@ class Branch(unittest.TestCase):
         with self.assertRaisesRegex(data.Failure, "source_mismatch"):
             flow.snapshot(self.rev, run, create=False)
 
+    def test_redirected_parent_fails_before_snapshot(self):
+        real = self.root / "real"
+        real.mkdir()
+        alias = self.root / "redirect"
+        if sys.platform == "win32":
+            subprocess.run(["pwsh", "-NoProfile", "-Command",
+                            "New-Item -ItemType Junction -Path redirect -Target (Resolve-Path real).Path | Out-Null"],
+                           cwd=self.root, check=True)
+        else:
+            alias.symlink_to(real, target_is_directory=True)
+        with patch.object(flow, "build") as build:
+            with self.assertRaisesRegex(data.Failure, "invalid_work_path"):
+                flow.prepare(alias / "new", "mac", self.rev, False)
+            build.assert_not_called()
+        self.assertFalse(list(real.iterdir()))
+
+    def test_unexpected_fields_cannot_be_republished(self):
+        raw = fixture(self.root, "mac")
+        summary = dict(provenance="built", archive="b" * 64, exchange=data.digest(raw), verified=84, checks=8)
+        base = dict(schema=1, tree="a" * 40, revision=self.rev, phase="waiting_windows", mac=summary)
+        for changes in (dict(windows={"debug": "log"}), dict(mac=dict(summary, verified=-1)),
+                        dict(phase="windows_failed", failure={"debug": "secret"}),
+                        dict(phase="windows_failed", failure="private.log")):
+            files = {"task.json": data.encode(dict(base, **changes)), "mac.zip": raw}
+            with patch.object(flow, "read_files", return_value=files), self.assertRaises(data.Failure):
+                flow.load("head")
+
+    def test_completed_build_must_bind_revision_and_archive(self):
+        (self.root / "build").mkdir()
+        with self.assertRaisesRegex(data.Failure, "missing_receipt"):
+            flow.provenance(self.root, self.rev, "b" * 64, False, False)
+        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, False, True), "legacy")
+        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, True, False), "built")
+        self.assertEqual(flow.provenance(self.root, self.rev, "b" * 64, False, False), "built")
+        for revision, archive in ((self.rev, "c" * 64), ("f" * 40, "b" * 64)):
+            with self.assertRaisesRegex(data.Failure, "receipt_mismatch"):
+                flow.provenance(self.root, revision, archive, False, True)
+
     def test_end_to_end_with_pinned_revision_and_retry(self):
         from argparse import Namespace
 
         def invoke(action, place, **opts):
             args = Namespace(action=action, work=None, completed=self.root / place,
-                             replace=None, revision=None, **opts)
+                             replace=None, revision=None, trust_legacy_build=True, **opts)
             with patch.object(flow.platform, "system", return_value="Windows" if action == "windows" else "Darwin"), \
                     patch.object(flow.platform, "machine", return_value="AMD64" if action == "windows" else "arm64"):
                 return flow.execute(args)
@@ -93,6 +131,8 @@ class Branch(unittest.TestCase):
             work = self.root / place
             work.mkdir()
             flow.snapshot(self.rev, work, create=True)
+            (work / "build/verify").mkdir(parents=True)
+            (work / "build/verify/verified.json").write_bytes(data.encode({"archive": "a" * 64}))
         with patch.object(data, "run", side_effect=selftest):
             first = invoke("mac", "first")
             self.assertEqual(first["task"]["phase"], "waiting_windows")
