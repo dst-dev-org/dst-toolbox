@@ -1,4 +1,0 @@
----
-title: Prefab
-type: index
----

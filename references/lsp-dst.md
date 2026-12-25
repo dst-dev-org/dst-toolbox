@@ -4,9 +4,9 @@
 
 独立维护仓库为 [YingSP/lsp-dst](https://github.com/YingSP/lsp-dst)，上游为 [b1inkie/lsp-dst](https://github.com/b1inkie/lsp-dst)。使用者直接克隆 fork 默认 master 分支，将 scripts 加入 LuaLS library 即可复用；无需准备 dst-wiki 或应用本地补丁。
 
-固定 pin 对应 W04 的 176 条核验（finiteuses 83／equippable 93），两份声明和正反例已执行 LuaLS 3.19.1／Lua 5.1 检查；全库仍按条目逐步审校，游戏运行未执行。固定版本由 [lsp-dst.json](../scripts/vendor/lsp-dst.json) 记录。运行下文 setup 后，本地可读 fork 的 [维护规则](../scripts/vendor/lsp-dst/MAINTENANCE.md)、[覆盖清单](../scripts/vendor/lsp-dst/reviews/coverage.json)、reviews/components 与 tools/check_reviews.py。尚未克隆时查看 [线上维护规则](https://github.com/YingSP/lsp-dst/blob/master/MAINTENANCE.md)；版本核验使用 pin 指定内容。
+固定 pin 对应 W04 的 176 条核验（finiteuses 83／equippable 93），两份声明和正反例已执行 LuaLS 3.19.1／Lua 5.1 检查；全库仍按条目逐步审校，游戏运行未执行。固定版本由 [lsp-dst.json](../scripts/vendor/lsp-dst.json) 记录。运行下文 setup 后，本地可读 fork 的 `scripts/vendor/lsp-dst/MAINTENANCE.md`、`scripts/vendor/lsp-dst/reviews/coverage.json`、reviews/components 与 tools/check_reviews.py。尚未克隆时查看 [线上维护规则](https://github.com/YingSP/lsp-dst/blob/master/MAINTENANCE.md)；版本核验使用 pin 指定内容。
 
-2026-10-11 已发布 `1db05561ea6ea271093ea780b60d49e7499baf40`，主项目固定引用同步，维护工作树干净；setup／check 及两份声明重新导出检查通过。完整交付见 [两份试点验收](../docs/reports/w04/acceptance.md)，局部类型检查记录在 fork reviews/luals-validation.json，库级 luals_checked 保持 false，不把两份检查当全库验证。逐项证据用 fork `tools/check_reviews.py`；导出用法见 [工具箱](../README.md#基准接口与-fork)。
+2026-10-11 已发布 `1db05561ea6ea271093ea780b60d49e7499baf40`，主项目固定引用同步，维护工作树干净；setup／check 及两份声明重新导出检查通过。局部类型检查记录在 fork reviews/luals-validation.json，库级 luals_checked 保持 false，不把两份检查当全库验证。逐项证据用 fork `tools/check_reviews.py`；导出用法见 [工具箱](../README.md#基准接口与-fork)。
 
 ## 主项目引用
 
