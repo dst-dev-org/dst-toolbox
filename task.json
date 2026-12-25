@@ -6,7 +6,8 @@
     "provenance": "built",
     "verified": 84
   },
-  "phase": "waiting_mac",
+  "phase": "matched",
+  "reverse_checks": 15,
   "revision": "137c75832708d42de4a69b0709d7ea06c56ea4c7",
   "schema": 1,
   "tree": "79ee390ab8dbd90bf2ed6468386438ddedef76ff",
