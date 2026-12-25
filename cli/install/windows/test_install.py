@@ -378,6 +378,42 @@ class Installer(unittest.TestCase):
             self.assertIn("lock_retained", result["warnings"])
             self.assertEqual(lock.read_bytes(), b"")
 
+    def test_install_lock_constructor_and_delete_on_close(self):
+        script = r"""
+        $ErrorActionPreference = 'Stop'
+        . ./install.ps1 -Action install -Root $env:TEST_ROOT -NoPath
+        [IO.Directory]::CreateDirectory($env:TEST_ROOT) | Out-Null
+        $path = Join-Path $env:TEST_ROOT '.install.lock'
+        $legacy = $null
+        $guard = Open-InstallLock $path ([ref]$legacy)
+        try {
+            if ($guard -isnot [IO.FileStream] -or $guard.Length -ne 0 -or $null -ne $legacy) {
+                throw 'Unexpected new lock handle.'
+            }
+            if (-not [IO.File]::Exists($path)) { throw 'New lock is not present while held.' }
+            $blocked = $false
+            try {
+                $other = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+                $other.Dispose()
+            } catch [IO.IOException] { $blocked = $true }
+            if (-not $blocked) { throw 'New lock is not exclusive.' }
+        } finally {
+            $guard.Dispose()
+        }
+        if ([IO.File]::Exists($path)) { throw 'DeleteOnClose did not remove the new lock.' }
+        """
+        run = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-Command", script], cwd=HERE,
+                             env=dict(os.environ, TEST_ROOT=str(self.root)), capture_output=True,
+                             encoding="utf-8", timeout=15, creationflags=NO_CONSOLE)
+        self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+        self.assertEqual(run.stderr, "")
+
+    def test_non_contention_lock_error_is_not_reported_as_busy(self):
+        self.archive("0.6.0")
+        self.root.mkdir()
+        (self.root / ".install.lock").mkdir()
+        self.call("install", fail="lock_failed")
+
     def test_linked_lock_is_preserved(self):
         self.root.mkdir()
         lock = self.root / ".install.lock"

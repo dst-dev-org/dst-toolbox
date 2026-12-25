@@ -458,15 +458,31 @@ public static bool MarkDelete(Microsoft.Win32.SafeHandles.SafeFileHandle file) {
         } catch { } # If native access is unavailable, leave the legacy file alone.
     }
     try {
-        $share = if ($Action -eq 'status') { 'Read' } else { 'None' }
-        $stream = [IO.File]::Open($Path, 'Open', 'Read', $share)
+        $share = if ($Action -eq 'status') { [IO.FileShare]::Read } else { [IO.FileShare]::None }
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $share)
         $Legacy.Value = 'retain'
         return $stream
     } catch [IO.FileNotFoundException] {
         # Includes the previous owner's DeleteOnClose between lookup and open.
         if ($Action -ne 'status') {
-            return [IO.FileStream]::new($Path, 'CreateNew', 'ReadWrite', 'None', 4096, [IO.FileOptions]::DeleteOnClose)
+            try {
+                return [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite,
+                                              [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+            } catch [IO.IOException] {
+                # CreateNew can lose the race to another installer.
+                if (($_.Exception.HResult -band 0xffff) -in 32, 33, 80, 183) {
+                    $script:FailureCode = 'install_busy'
+                }
+                throw
+            }
         }
+    } catch [IO.IOException] {
+        # Only real sharing/lock contention is install_busy; binding and other
+        # setup failures keep the generic lock_failed classification.
+        if (($_.Exception.HResult -band 0xffff) -in 32, 33, 80, 183) {
+            $script:FailureCode = 'install_busy'
+        }
+        throw
     }
 }
 
@@ -492,7 +508,7 @@ function Invoke-DstInstall {
     $lock = [IO.Path]::Combine($base,'.install.lock')
     $work = [IO.Path]::Combine($base,'.stage-'+[guid]::NewGuid().ToString('N'))
     $undo = [Collections.Stack]::new()
-    $script:FailureCode = 'install_busy'
+    $script:FailureCode = 'lock_failed'
     $legacy = $null
     $uninstalled = $false
     $created = $false
