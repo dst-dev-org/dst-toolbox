@@ -24,6 +24,10 @@ NOTICE_NAMES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE", "NOTICE", "COPYRIG
 GCC = "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/"
 MINGW = "https://raw.githubusercontent.com/mingw-w64/mingw-w64/v14.0.0/"
 COMMON_TEXTS = {
+    "CPython-incorporated.txt": (
+        runtime_notices.RAW + "python/cpython/v3.13.18/Doc/license.rst#licenses-and-acknowledgements-for-incorporated-software",
+        "57d3b6ff37629ee267ce0068f0c6aaf173bba0bdc3146b9a30bc86ea2b676f6c",
+    ),
     "SCMLpp-MIT.txt": (
         runtime_notices.RAW + "qaze/scml-pp/57d49584d7d4b3687ef27154fe6d9df1321ee721/LICENSE.txt",
         "1b5e9b30f1915acff39a2c743cfa92752c230d01d667805f4811b72d841069da",

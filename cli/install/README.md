@@ -49,10 +49,22 @@ bash install.sh --package dst-toolbox-0.6.0-macos-arm64.tar.gz
 
 ## Windows 隔离验收
 
-以下仅供维护者使用，需 Python 3.11+。检出三个仓本轮各自的 `feature/install-discovery` 到独立目录，记录各自 HEAD。复用已验收的 `6fdd59c` 原始 Windows x64 ZIP（QA `967f463`），无需重建或提交。把 `$zip`、`$wiki`、`$mod` 设为原 ZIP、Wiki Skill 根、模组开发 Skill 根的绝对路径，从工具箱仓根执行。使用已有可写的短临时路径，保持原有权限和执行策略。
+维护者按任务指定的三个提交独立干净检出工具箱和两个 Skill，记录各自 HEAD。按 [Windows 构建与 Git 交接](../README.md) 准备 Python 3.13 和工具链。使用新的 PowerShell 7 会话，保持原有权限和执行策略，确保未设置 `DST_NATIVE_RUN`、`DST_TEST_BACKEND`、`DST_TEST_STUB` 和旧的 `DST_SCML_UPSTREAM`。
+
+从工具箱仓根执行 `python -B cli/scripts/package/handoff.py status`，核对 `qa` 与任务一致、`task.phase=waiting_windows`、`integration` 和 `task.revision` 均等于本仓 HEAD。任一不符即停止。把 `$wiki`、`$mod` 设为两个 Skill 根的绝对路径，`$work` 设为可写工作区下尚不存在的短绝对路径，父目录已存在，路径不含空格或逗号。只构建一次，保留交接输出，两个宿主共用同一原包。
 
 ```powershell
-$sha = '94bd7f93c04f346662212fa9e6fd4afd3410486ba05e0f6fd1fa11813d3f2be9'
+$raw = python -B cli/scripts/package/handoff.py windows --work "$work"
+$raw
+if ($LASTEXITCODE -ne 0) { throw 'Windows handoff failed' }
+$reply = $raw | ConvertFrom-Json
+if ($reply.task.phase -ne 'waiting_mac' -or $reply.task.revision -ne (git rev-parse HEAD) -or
+    $reply.task.windows.provenance -ne 'built') { throw 'Unexpected QA receipt' }
+$sha = $reply.task.windows.archive
+$packages = @(Get-ChildItem -LiteralPath (Join-Path $work 'build/output') -File -Filter '*-windows-x64.zip')
+if ($packages.Count -ne 1) { throw 'Expected one Windows package' }
+$zip = $packages[0].FullName
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { throw 'Package mismatch' }
 python -B cli/install/verify_install.py --package "$zip" --sha256 $sha --wiki "$wiki" --mod "$mod" --shell powershell
 python -B cli/install/verify_install.py --package "$zip" --sha256 $sha --wiki "$wiki" --mod "$mod" --shell pwsh
 ```
@@ -67,6 +79,10 @@ python -B -c "import os, runpy; os.environ['DST_INSTALL_SHELL']='pwsh'; runpy.ru
 ```
 
 脚本在 `CREATE_NO_WINDOW` 下通过 `-File` 直接调用两个入口，不预设控制台编码。使用中文临时用户目录和 `-NoPath`，覆盖安装、重复安装、两个 Skill 自动发现、Wiki 读取、PNG 转 TEX 与校验、缺动作降级、摘要拒绝、两次连续换包、双向回退、自检、卸载和无工具降级。换包只改临时副本的归档元数据。真实注册表写入和在线下载需单独验收。
+
+交接回传的 `waiting_mac` 仅覆盖构建与跨端自检。另报两个宿主的联测与故障测试结果，失败保留证据，不重建或覆盖原包。汇总 QA 提交、ZIP 摘要、mip、图集、CLI 通过与跳过、合成 QA、归档验证、跨端检查和告警。保留四份链接 map，报告实际参与链接的库名（排除仅 LOAD 项）和工具链版本，省略本地路径。
+
+核对 ZIP 未附带 VC 运行库 DLL 或安装包，`licenses/CPython-incorporated.txt`、`licenses/inputs/scml/parser.patch` 与源码一致，旁边的 `upstream.lock.json` 中 `scmlpp.commit` 为 `57d49584d7d4b3687ef27154fe6d9df1321ee721`。检查 `licenses/components.json` 的 Pillow `_imaging` 和 `_imagingft` 均映射到 zlib-ng，许可来源版本为 2.3.3。
 
 ## macOS 隔离验收
 

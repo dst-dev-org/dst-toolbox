@@ -53,7 +53,7 @@ REFERENCES = {
         "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
     ),
     "zlib-ng": (
-        RAW + "zlib-ng/zlib-ng/2.2.4/LICENSE.md",
+        RAW + "zlib-ng/zlib-ng/2.3.3/LICENSE.md",
         "6c9f0d975b41afaa34d22f55bb8986ce69e5cb7ad327cb2b28820cd425edf5ee",
     ),
 }
@@ -92,6 +92,10 @@ def known_files(windows):
     for module in ("_imaging", "_imagingcms", "_imagingft"):
         files["PIL/" + module + suffix] = ["pillow"]
     if windows:
+        # Pillow 13.0.0 embeds zlib-ng in these two extensions on x64.
+        # CPython 3.13 uses ordinary zlib, as does the separate ktools build.
+        for module in ("_imaging", "_imagingft"):
+            files["PIL/" + module + suffix].append("zlib-ng")
         files.update({
             "python313.dll": ["CPython", "zlib"], "python3.dll": ["CPython"],
             "libcrypto-3-x64.dll": ["OpenSSL-3"], "libssl-3-x64.dll": ["OpenSSL-3"],

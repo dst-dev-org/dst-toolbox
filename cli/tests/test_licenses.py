@@ -63,7 +63,9 @@ class Notices(unittest.TestCase):
 
     def test_official_texts_are_verified_per_platform(self):
         mac = notices.upstream_notices(self.output, False)
-        self.assertEqual(set(mac), {"MPL-2.0.txt", "GPL-3.0.txt", "SCMLpp-MIT.txt", "COPYRIGHT-library.html"})
+        self.assertEqual(set(mac), {"MPL-2.0.txt", "GPL-3.0.txt", "SCMLpp-MIT.txt",
+                                    "CPython-incorporated.txt", "COPYRIGHT-library.html"})
+        self.assertIn(b"Unicode Character Database", (self.output / "CPython-incorporated.txt").read_bytes())
         windows = notices.upstream_notices(self.output, True)
         self.assertEqual(set(windows) - set(mac),
                          {"GCC-Runtime-3.1.txt", "winpthreads.txt", "MinGW-w64.txt", "MinGW-runtime.txt"})

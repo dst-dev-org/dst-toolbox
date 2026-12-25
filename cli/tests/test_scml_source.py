@@ -21,13 +21,18 @@ class ScmlSource(unittest.TestCase):
         self.inputs.mkdir()
         self.files = {"LICENSE": b"unchanged"}
         self.expected = dict(self.files)
-        for suffix, removed in [("cpp", set(range(5, 35)) - {33}), ("h", set(range(28, 32)))]:
+        for suffix, removed in [("cpp", set(range(3, 33)) - {31}), ("h", set(range(26, 30)))]:
             name = "src/app/scml/XML_Helpers." + suffix
             lines = [f"example {line}\n".encode() for line in range(1, 41)]
             self.files[name] = b"".join(lines)
             self.expected[name] = b"".join(
                 b"\n" if i in removed else line for i, line in enumerate(lines, 1)
             )
+        for suffix, first, last in (("cpp", 2424, 3444), ("h", 802, 1293)):
+            name = "src/app/scml/SCMLpp." + suffix
+            lines = [f"line {line}\n".encode() for line in range(1, last + 4)]
+            self.files[name] = b"".join(lines)
+            self.expected[name] = b"".join(lines[:first - 1] + lines[last:])
         blobs = {}
         original, filtered = [], []
         for name, data in self.files.items():
@@ -38,7 +43,9 @@ class ScmlSource(unittest.TestCase):
             original.append(f"{hashlib.sha256(data).hexdigest()}  upstream/{name}\n")
             if data != self.expected[name]:
                 filtered.append(f"{hashlib.sha256(self.expected[name]).hexdigest()}  upstream/{name}\n")
-        (self.root / "upstream.lock.json").write_text(json.dumps({"blobs": blobs, "commit": "fixture"}))
+        (self.root / "upstream.lock.json").write_text(json.dumps({
+            "blobs": blobs, "commit": "fixture", "scmlpp": {"commit": "parser"}
+        }))
         (self.root / "upstream.sha256").write_text("".join(original))
         (self.root / "filtered.sha256").write_text("".join(filtered))
         self.enterContext(patch.object(fetch, "ROOT", self.root))
@@ -59,7 +66,13 @@ class ScmlSource(unittest.TestCase):
 
     def test_download_and_source_archive_prepare_identical_inputs(self):
         def sample(url):
-            return self.files[url.split("/fixture/")[1]]
+            if url.endswith("/LICENSE"):
+                self.assertIn("kleientertainment/ds_mod_tools/fixture/", url)
+                return self.files["LICENSE"]
+            name = url.split("/")[-1]
+            prefix = "libraries/" if name.startswith("XML_") else ""
+            self.assertEqual(url, f"https://raw.githubusercontent.com/qaze/scml-pp/parser/source/{prefix}{name}")
+            return self.files["src/app/scml/" + name]
 
         with patch.object(fetch, "download", side_effect=sample):
             fetch.fetch(self.root / "download")
@@ -84,7 +97,7 @@ class ScmlSource(unittest.TestCase):
 
     def test_missing_filter_lock_cannot_restore_original_source(self):
         unchanged = [row for row in (self.root / "upstream.sha256").read_text().splitlines()
-                     if "XML_Helpers" in row]
+                     if "LICENSE" not in row]
         for replacement in ("", "\n".join(unchanged)):
             (self.root / "filtered.sha256").write_text(replacement)
             with self.assertRaises(ValueError):

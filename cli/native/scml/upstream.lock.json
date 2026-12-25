@@ -1,12 +1,16 @@
 {
   "source": "https://github.com/kleientertainment/ds_mod_tools",
   "commit": "3fe0cad89848c9d0fca8a4139a0491d188497636",
+  "scmlpp": {
+    "source": "https://github.com/qaze/scml-pp",
+    "commit": "57d49584d7d4b3687ef27154fe6d9df1321ee721"
+  },
   "blobs": {
     "LICENSE": "220ef7ac9c627ea9c83821bd5f32534a9d1b25d9",
-    "src/app/scml/SCMLpp.cpp": "50de517c85bed4950c55faefd7c8ef67d6c50477",
-    "src/app/scml/SCMLpp.h": "fe48cee124d9df03bdbeca10c23f6d77ef16871f",
-    "src/app/scml/XML_Helpers.cpp": "6b79b9b0caa44a663266ba3841eed7b9250a2d9c",
-    "src/app/scml/XML_Helpers.h": "e758d1d13667c939350726fabea7b431267f3b7c",
+    "src/app/scml/SCMLpp.cpp": "b3f1537878282e8d1061f27d3698ebb117980fca",
+    "src/app/scml/SCMLpp.h": "0cd11c4ae7ebd36d1f729ee8f85d762782cac217",
+    "src/app/scml/XML_Helpers.cpp": "2ca66d057e710c8b44b83b3b279440f0bfeb41dd",
+    "src/app/scml/XML_Helpers.h": "6736b9e95872d2c143ad7e3f5e11cf8a4ccb528c",
     "src/app/scml/main.cpp": "d1d19de163492a528952f46c474c88a821bb7f4f",
     "src/app/scml/tinystr.cpp": "681250714b63d60fe83625a637dc1a4734ab7993",
     "src/app/scml/tinystr.h": "6223a3d0397f44d2c043d097807a550164b7a836",

@@ -6,7 +6,10 @@ set(DST_APPLY_PATCH "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/package/apply_pat
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/fetch.py"
     "${DST_SCML_UPSTREAM}" --verify-filtered COMMAND_ERROR_IS_FATAL ANY)
 set(klei "${DST_SCML_UPSTREAM}/src/app/scml")
-# Patch only the generated snippet. Never write to the supplied source tree.
+# Patch private copies so every translation unit sees the same parser header.
+foreach(input SCMLpp.cpp SCMLpp.h XML_Helpers.cpp XML_Helpers.h)
+    configure_file("${klei}/${input}" "${CMAKE_CURRENT_BINARY_DIR}/${input}" COPYONLY)
+endforeach()
 file(READ "${klei}/main.cpp" source)
 string(FIND "${source}" "int main( int argument_count, char** arguments )" boundary)
 if(boundary LESS 1)
@@ -15,7 +18,7 @@ endif()
 string(SUBSTRING "${source}" 0 ${boundary} sampler)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/sampler.inc" "${sampler}")
 # Apply the same sampling and bounding box fixes to every build.
-foreach(fix animation sampler bbox-control)
+foreach(fix parser animation sampler bbox-control)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/${fix}.patch")
     execute_process(COMMAND "${Python3_EXECUTABLE}"
@@ -25,7 +28,7 @@ foreach(fix animation sampler bbox-control)
 endforeach()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${klei}/main.cpp")
 add_executable(klei-scml-stage stage.cpp
-    ${klei}/SCMLpp.cpp ${klei}/XML_Helpers.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/SCMLpp.cpp ${CMAKE_CURRENT_BINARY_DIR}/XML_Helpers.cpp
     ${klei}/tinyxml.cpp ${klei}/tinyxmlerror.cpp ${klei}/tinyxmlparser.cpp ${klei}/tinystr.cpp)
 target_compile_features(klei-scml-stage PRIVATE cxx_std_17)
 if(APPLE)

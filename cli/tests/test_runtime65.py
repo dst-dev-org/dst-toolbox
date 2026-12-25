@@ -80,6 +80,18 @@ class RuntimeNotices(unittest.TestCase):
         self.assertEqual(report["files"]["_internal/PIL/.dylibs/libjpeg.62.4.0.dylib"], ["pillow"])
         self.assertNotIn("MSVC", report["components"])
 
+    def test_pillow_zlib_ng_is_not_cpython_zlib(self):
+        self.write(self.lib / "python313.dll")
+        for name in ("_imaging", "_imagingft", "_imagingcms"):
+            self.write(self.lib / f"PIL/{name}.cp313-win_amd64.pyd")
+        report = self.collect(True)
+        for name in ("_imaging", "_imagingft"):
+            self.assertIn("zlib-ng", report["files"][f"_internal/PIL/{name}.cp313-win_amd64.pyd"])
+        self.assertEqual(report["files"]["_internal/PIL/_imagingcms.cp313-win_amd64.pyd"], ["pillow"])
+        self.assertEqual(report["files"]["_internal/python313.dll"], ["CPython", "zlib"])
+        self.assertIn("/2.3.3/", report["components"]["zlib-ng"]["reference_url"])
+        self.assertIn("zlib-ng", runtime.known_files(False)["PIL/.dylibs/libz.1.3.1.zlib-ng.dylib"])
+
     def test_unknown_native_file_fails_at_collection_and_verification(self):
         self.write(self.lib / "python313.dll")
         self.collect(True)

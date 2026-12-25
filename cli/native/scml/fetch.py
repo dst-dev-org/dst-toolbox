@@ -12,12 +12,23 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent
 SOURCE = "https://raw.githubusercontent.com/kleientertainment/ds_mod_tools"
 
-# Exclude the old MSVC-only compatibility code, keeping the non-MSVC include
-# on line 33 and all line numbers. Only apply to the exact original blobs.
+# Only the XML reader is needed. Retain the non-MSVC include and line numbers
+# in XML_Helpers, and omit the unused playback/renderer from the MIT parser.
 EXCLUDE = {
-    "src/app/scml/XML_Helpers.cpp": set(range(5, 35)) - {33},
-    "src/app/scml/XML_Helpers.h": set(range(28, 32)),
+    "src/app/scml/XML_Helpers.cpp": set(range(3, 33)) - {31},
+    "src/app/scml/XML_Helpers.h": range(26, 30),
+    "src/app/scml/SCMLpp.cpp": range(2424, 3445),
+    "src/app/scml/SCMLpp.h": range(802, 1294),
 }
+
+
+def source_url(upstream, path):
+    if path not in EXCLUDE:
+        return f"{SOURCE}/{upstream['commit']}/{path}"
+    name = Path(path).name
+    folder = "libraries/" if name.startswith("XML_") else ""
+    return (f"https://raw.githubusercontent.com/qaze/scml-pp/"
+            f"{upstream['scmlpp']['commit']}/source/{folder}{name}")
 
 
 def download(url):
@@ -62,7 +73,7 @@ def fetch(destination, source=None):
     upstream, original, expected = locks()
     destination.mkdir()
     for path, blob in upstream["blobs"].items():
-        data = (source / path).read_bytes() if source else download(f"{SOURCE}/{upstream['commit']}/{path}")
+        data = (source / path).read_bytes() if source else download(source_url(upstream, path))
         digest = hashlib.sha256(data).hexdigest()
         # Only a locked, prefiltered local file can omit the original Git blob check.
         replay = source is not None and path in EXCLUDE and digest == expected[path]
@@ -72,7 +83,8 @@ def fetch(destination, source=None):
                 raise ValueError(f"Unexpected original SCML source: {path}")
             if path in EXCLUDE:
                 lines = enumerate(data.splitlines(keepends=True), 1)
-                data = b"".join(b"\n" if i in EXCLUDE[path] else line for i, line in lines)
+                replacement = b"\n" if Path(path).name.startswith("XML_") else b""
+                data = b"".join(replacement if i in EXCLUDE[path] else line for i, line in lines)
                 if hashlib.sha256(data).hexdigest() != expected[path]:
                     raise ValueError(f"Incorrectly filtered SCML source: {path}")
         target = destination / path

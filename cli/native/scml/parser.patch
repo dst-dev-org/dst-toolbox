@@ -1,0 +1,29 @@
+--- a/SCMLpp.h
++++ b/SCMLpp.h
+@@ -1,2 +1,3 @@
+ #ifndef _SCMLPP_H__
+ #define _SCMLPP_H__
++#include <modtools_compat.hpp>
+@@ -688,5 +689,8 @@
+                         float panning;
+                         Meta_Data_Tweenable* meta_data;
++                        // The sampler inherits omitted values independently on each axis.
++                        bool found_x = false, found_y = false;
++                        bool found_pivot_x = false, found_pivot_y = false;
+ 
+                         Object();
+                         Object(TiXmlElement* elem);
+--- a/SCMLpp.cpp
++++ b/SCMLpp.cpp
+@@ -2068,2 +2068,6 @@
+ bool Data::Entity::Animation::Timeline::Key::Object::load(TiXmlElement* elem)
+ {
++    found_x = elem->Attribute("x") != nullptr;
++    found_y = elem->Attribute("y") != nullptr;
++    found_pivot_x = elem->Attribute("pivot_x") != nullptr;
++    found_pivot_y = elem->Attribute("pivot_y") != nullptr;
+--- a/XML_Helpers.cpp
++++ b/XML_Helpers.cpp
+@@ -1 +1,2 @@
+ #include "XML_Helpers.h"
++#include <cstdio>
