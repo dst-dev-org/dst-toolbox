@@ -83,11 +83,10 @@ try {
 $pkgConfig = Join-Path $Run 'bin\pkg-config.exe'
 if (-not (Test-Path -LiteralPath $pkgConfig)) { Copy-Item -LiteralPath (Join-Path $mingwBin 'pkgconf.exe') -Destination $pkgConfig }
 
-# A basename keeps "Program Files" out of makefile expansion. Do not create
-# a directory junction to the Git installation or accept a different sh.exe.
+# Reuse the exact LIBTOOL override exercised by the nested shell probe.
 $shellArg = 'sh.exe'
 try {
-    & (Join-Path $PSScriptRoot 'check-shell.ps1') -Make $make -ProbeDir (Join-Path $Run 'tmp\make-shell') `
+    $libtoolArg = & (Join-Path $PSScriptRoot 'check-shell.ps1') -Make $make -ProbeDir (Join-Path $Run 'tmp\make-shell') `
         -GitShell $gitShell -ShellArg $shellArg
 } catch {
     [Console]::Error.WriteLine("preflight_shell_failed: $($_.Exception.Message)")
@@ -143,7 +142,7 @@ Copy-Item -LiteralPath (Join-Path $srcRoot 'zlib\zlib.pc') -Destination (Join-Pa
 
 Write-Host 'Configuring libpng'
 Invoke-ConfigureStep 'libpng' 'libpng'
-Invoke-Logged 'libpng build' $make @("MAKE=$makeArg", "SHELL=$shellArg", "-j$Jobs") (Join-Path $srcRoot 'libpng') (Join-Path $logs 'libpng-build.log')
+Invoke-Logged 'libpng build' $make @("MAKE=$makeArg", "SHELL=$shellArg", $libtoolArg, "-j$Jobs") (Join-Path $srcRoot 'libpng') (Join-Path $logs 'libpng-build.log')
 Copy-Item -LiteralPath (Join-Path $srcRoot 'libpng\.libs\libpng16.a') -Destination (Join-Path $tools 'lib\libpng16.a') -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $tools 'include\libpng16') | Out-Null
 foreach ($header in 'png.h', 'pngconf.h', 'pnglibconf.h') {
@@ -158,7 +157,7 @@ Invoke-ConfigureStep 'imagemagick' 'imagemagick'
 if ($LASTEXITCODE -ne 0) { throw 'Generating the embedded threshold header failed.' }
 Push-Location -LiteralPath (Join-Path $srcRoot 'ImageMagick')
 try {
-    & $make "MAKE=$makeArg" "SHELL=$shellArg" "-j$Jobs" 'MagickCore/libMagickCore-7.Q16HDRI.la' 'MagickWand/libMagickWand-7.Q16HDRI.la' 'Magick++/lib/libMagick++-7.Q16HDRI.la' *> (Join-Path $logs 'imagemagick-build.log')
+    & $make "MAKE=$makeArg" "SHELL=$shellArg" $libtoolArg "-j$Jobs" 'MagickCore/libMagickCore-7.Q16HDRI.la' 'MagickWand/libMagickWand-7.Q16HDRI.la' 'Magick++/lib/libMagick++-7.Q16HDRI.la' *> (Join-Path $logs 'imagemagick-build.log')
     if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath (Join-Path $logs 'imagemagick-build.log') -Tail 100; throw 'ImageMagick library build failed.' }
 } finally { Pop-Location }
 & $Python (Join-Path $PSScriptRoot 'imagemagick-windows.py') archive (Join-Path $srcRoot 'ImageMagick') $ar $ranlib

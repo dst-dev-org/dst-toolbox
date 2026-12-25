@@ -18,11 +18,19 @@ try {
     $env:DST_EXPECTED_SH = $GitShell.Replace('\', '/')
     New-Item -ItemType Directory -Path $ProbeDir | Out-Null
     $recipe = Join-Path $PSScriptRoot 'check-shell.mk'
-    $result = & $Make --no-print-directory -C $ProbeDir -f $recipe "SHELL=$ShellArg" check
-    if ($LASTEXITCODE -ne 0 -or $result -cnotcontains 'git_shell_ok') {
+    # MinGW Make expands SHELL to an absolute path. Keep the nested
+    # Automake command on the verified basename, even under Program Files.
+    $libtoolArg = "LIBTOOL=$ShellArg " + '$(top_builddir)/libtool'
+    $result = & $Make --no-print-directory -C $ProbeDir -f $recipe "SHELL=$ShellArg" $libtoolArg check
+    if ($result -cnotcontains 'git_shell_ok') {
         throw 'MinGW Make could not run the selected Git sh.exe.'
     }
-    Write-Output 'git_shell_ok'
+    if ($LASTEXITCODE -ne 0 -or $result -cnotcontains 'git_libtool_ok') {
+        throw 'The nested libtool command did not run the selected Git sh.exe.'
+    }
+    Write-Host 'git_shell_ok'
+    Write-Host 'git_libtool_ok'
+    return $libtoolArg
 } finally {
     $env:DST_EXPECTED_SH = $previousShell
 }

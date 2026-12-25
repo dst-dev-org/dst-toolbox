@@ -71,21 +71,35 @@ class WindowsPreflight(unittest.TestCase):
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn(b"git_shell_ok", result.stdout)
+                        self.assertIn(b"git_libtool_ok", result.stdout)
+                        self.assertIn(b"LIBTOOL=sh.exe $(top_builddir)/libtool", result.stdout.splitlines())
 
     @unittest.skipUnless(sys.platform == "darwin", "exercise the make recipe with a Bash fixture")
     def test_recipe_verifies_actual_shell_with_spaces(self):
         with tempfile.TemporaryDirectory(prefix="Git test ") as root:
             cwd = Path(root)
-            work = cwd / "make"
-            work.mkdir()
             shell = cwd / "sh.exe"
             shell.symlink_to("/bin/bash")
             env = dict(os.environ, PATH=root + os.pathsep + os.environ["PATH"])
-            for expected, success in ((str(shell), True), ("/usr/bin/false", False)):
+            # POSIX Make doesn't canonicalize SHELL as MinGW does. Reproduce
+            # the unquoted expansion only in the nested libtool command.
+            good = "LIBTOOL=sh.exe $(top_builddir)/libtool"
+            broken = "LIBTOOL=$(DST_EXPECTED_SH) $(top_builddir)/libtool"
+            for name, expected, arg, success in (
+                ("valid", str(shell), good, True),
+                ("wrong-shell", "/usr/bin/false", good, False),
+                ("split-path", str(shell), broken, False),
+                ("wrong-inner", str(shell), "LIBTOOL=/usr/bin/false", False),
+            ):
+                work = cwd / name
+                work.mkdir()
                 env["DST_EXPECTED_SH"] = expected
-                result = subprocess.run(["make", "-f", KTECH / "check-shell.mk", "SHELL=sh.exe"],
+                result = subprocess.run(["make", "-f", KTECH / "check-shell.mk", "SHELL=sh.exe", arg],
                                         cwd=work, capture_output=True, env=env, timeout=10)
-                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(result.returncode == 0, success, (name, result.stderr))
+                if name == "split-path":
+                    self.assertIn(b"git_shell_ok", result.stdout)
+                    self.assertNotIn(b"git_libtool_ok", result.stdout)
 
     @unittest.skipUnless(os.name == "nt", "actual Windows Junction preflight")
     def test_both_processes_report_and_remove_junctions(self):
