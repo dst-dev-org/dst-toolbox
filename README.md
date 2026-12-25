@@ -2,7 +2,7 @@
 
 提供美术资源处理、DST Lua 5.1 提取、索引、校验和 LuaCATS／fork 维护工具。普通模组开发、Markdown 查询与案例／陷阱增修不要求本仓。原 scripts 布局保留，所有知识输入从显式参数或用户 `~/.dst-wiki/config.json` 定位，四仓无需相邻。
 
-当前开放专服测试、美术 CLI 和只读查询接入。其他一般功能演进仍冻结。维护基线、正式类型覆盖和暂缓项见 [PLAN](PLAN.md)，实现职责见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
+当前开放专服测试、美术 CLI 和只读查询接入。其他一般功能演进仍冻结。实现职责与工具边界见 [工程设计](docs/design.md)。lsp-dst 仅 finiteuses／equippable 有正式逐项核验，其余声明仍作候选。
 
 ## 统一 CLI
 
@@ -137,4 +137,4 @@ helper 权威实现随 dst-wiki-skill维护，开发 Skill 通过显式工具取
 
 只验证锚点迁移预览时，用 `python -B -m unittest discover -s scripts/tests/python -p test_source_link_updates.py -v`；只用标准库和自动清理的合成输入。
 
-历史 [W03](docs/reports/w03/acceptance.md)／[W04](docs/reports/w04/acceptance.md)／[检索](docs/reports/w05/retrieval.md) 报告保留当时命令与路径；迁移映射见 [报告说明](docs/reports/README.md)。本地生成缓存、游戏源码、个人配置、Cargo target 和完整 fork 克隆不提交。原创代码采用 [AGPL-3.0-or-later](LICENSE)；工具输出、游戏源码与第三方组件不适用本仓授权，边界见 [NOTICE](NOTICE)，外部贡献按 [贡献约定](CONTRIBUTING.md) 接收。
+本地生成缓存、游戏源码、个人配置、Cargo target 和完整 fork 克隆不提交。原创代码采用 [AGPL-3.0-or-later](LICENSE)；工具输出、游戏源码与第三方组件不适用本仓授权，边界见 [NOTICE](NOTICE)，外部贡献按 [贡献约定](CONTRIBUTING.md) 接收。

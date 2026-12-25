@@ -28,4 +28,4 @@ python scripts/tools/source/source_index.py build --snapshot-root "<K>/output/so
 
 ## 验证与范围
 
-独立索引测试覆盖定义重名、筛选、精确 ID、目标反查、组件／事件、动态名称、无命中、结果预算、源码／文件集合／manifest／分片变更及生成边界。真实源码检视与全快照结果见 [提取与索引验收](../docs/reports/w03/acceptance.md)。输出字节预算不是 token 测量；实际重复查询收益在 W05 验证。
+独立索引测试覆盖定义重名、筛选、精确 ID、目标反查、组件／事件、动态名称、无命中、结果预算、源码／文件集合／manifest／分片变更及生成边界。输出字节预算不是 token 测量；实际重复查询收益在 W05 验证。

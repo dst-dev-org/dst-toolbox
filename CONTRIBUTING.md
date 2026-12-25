@@ -21,6 +21,6 @@
 
 ## 范围
 
-- 专服测试与[美术 CLI](cli/README.md) 按 [PLAN](PLAN.md) 推进。其余范围只接受缺陷修复、必要检查与只读迁移预览。
+- 当前开放专服测试、[美术 CLI](cli/README.md) 与只读查询接入。其余范围只接受缺陷修复、必要检查与只读迁移预览。
 - 修改前读该文件全文，并遵守 [工程维护约定](references/project-maintenance.md)。
 - 不手工编辑 `output/`、`target/`、`scripts/vendor/lsp-dst/` 等生成物或被忽略目录。

@@ -18,3 +18,15 @@ Desktop.ini
 /cli/dist/
 /cli/src/*.egg-info/
 /cli/native/scml/upstream/
+
+# Temporary test directories
+dst-group-pages-*/
+dst-source-links-*/
+dst-source-hashes-*/
+dst-extraction-test-*/
+dst-link-updates-*/
+dst-setup-test-*/
+dst-setup-sh-test-*/
+dst-setup-cross-drive-*/
+dst-baseline-test-*/
+dst-page-coverage-*/

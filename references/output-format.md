@@ -1,6 +1,6 @@
 # 统一接口数据契约 v1.0.0
 
-本文件定义 W01 的机器交换格式，结构由 [contract.schema.json](../scripts/schemas/contract.schema.json) 校验；知识采纳以 [接口核验规则](verify-interfaces.md) 为准，页面与写入流程见 所用知识库 Skill 的 `references/maintain/maintain-wiki.md`（维护规范，按实际安装位置读取）。样例是人工标注参考；Full Moon 已完成最小语法提取与有限解析，范围见 [提取与索引验收](../docs/reports/w03/acceptance.md)。W04 已交付单组件 [LuaCATS 导出器](../scripts/tools/maintenance/export_luacats.py) 及 finiteuses／equippable 两份同源注解与 AI 编写知识页，范围见 [试点验收](../docs/reports/w04/acceptance.md)；没有自动覆盖既有 Wiki 的生成器。源码查询见 所用知识库 Skill 的 `references/query/query-source.md`（源码查询，按实际安装位置读取），首个 facts 检视见 [首层报告](../docs/reports/w03/stage1.md)。
+本文件定义 W01 的机器交换格式，结构由 [contract.schema.json](../scripts/schemas/contract.schema.json) 校验；知识采纳以 [接口核验规则](verify-interfaces.md) 为准，页面与写入流程见 所用知识库 Skill 的 `references/maintain/maintain-wiki.md`（维护规范，按实际安装位置读取）。样例是人工标注参考；Full Moon 已完成最小语法提取与有限解析。W04 已交付单组件 [LuaCATS 导出器](../scripts/tools/maintenance/export_luacats.py) 及 finiteuses／equippable 两份同源注解与 AI 编写知识页；没有自动覆盖既有 Wiki 的生成器。源码查询见 所用知识库 Skill 的 `references/query/query-source.md`（源码查询，按实际安装位置读取）。
 
 本格式是本仓库的工程参考，供开发提取器、核验数据和消费工具时按需读取，解释机器字段的含义与不可表达的边界。日常查询使用短索引、选中的知识页与必要源码区间，无需读取本契约、全部 JSON 或完整 AST。
 
