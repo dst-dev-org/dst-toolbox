@@ -422,6 +422,16 @@ function Move-Tracked($From, $To, $Undo) {
     if ($null -ne $Undo) { $Undo.Push(@($To,$From)) }
 }
 
+function Test-InstallLockContention([int] $HResult, [switch] $Creating) {
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+        return ($HResult -band 0xffff) -in 32, 33, 80, 183
+    }
+    # PowerShell on Unix reports errno directly. EEXIST only applies to
+    # CreateNew; EWOULDBLOCK is 35 on macOS and 11 on Linux.
+    if ($Creating -and $HResult -eq 17) { return $true }
+    return ($IsMacOS -and $HResult -eq 35) -or ($IsLinux -and $HResult -eq 11)
+}
+
 function Open-InstallLock($Path, [ref]$Legacy) {
     Assert-PlainPath $Path
     # Uninstall may dispose of a legacy zero-byte lock only by the same
@@ -470,7 +480,7 @@ public static bool MarkDelete(Microsoft.Win32.SafeHandles.SafeFileHandle file) {
                                               [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
             } catch [IO.IOException] {
                 # CreateNew can lose the race to another installer.
-                if (($_.Exception.HResult -band 0xffff) -in 32, 33, 80, 183) {
+                if (Test-InstallLockContention $_.Exception.HResult -Creating) {
                     $script:FailureCode = 'install_busy'
                 }
                 throw
@@ -479,7 +489,7 @@ public static bool MarkDelete(Microsoft.Win32.SafeHandles.SafeFileHandle file) {
     } catch [IO.IOException] {
         # Only real sharing/lock contention is install_busy; binding and other
         # setup failures keep the generic lock_failed classification.
-        if (($_.Exception.HResult -band 0xffff) -in 32, 33, 80, 183) {
+        if (Test-InstallLockContention $_.Exception.HResult) {
             $script:FailureCode = 'install_busy'
         }
         throw
