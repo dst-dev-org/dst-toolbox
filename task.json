@@ -1,4 +1,5 @@
 {
+  "failure": "build_failed",
   "mac": {
     "archive": "84cb365c33f10c9f36e9e1904a507919046c9613919cc87a40cdb18a489db335",
     "checks": 8,
@@ -6,7 +7,7 @@
     "provenance": "built",
     "verified": 84
   },
-  "phase": "waiting_windows",
+  "phase": "windows_failed",
   "revision": "fe9e43693a46587fcf7049842118e29c78a7fd7c",
   "schema": 1,
   "tree": "91d592eec00b7bc58b1f39e7ec0dcaf19e317d63"
