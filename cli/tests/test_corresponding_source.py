@@ -54,6 +54,20 @@ class CorrespondingSource(unittest.TestCase):
             digest, name = line.split("  ")
             self.assertEqual(digests["scml/" + name], digest)
 
+    def test_windows_libffi_follows_checkout_not_branch_head(self):
+        rev = "16fad4855b3d8c03b5910e405ff3a04395b39a98"
+        recipe = f'def build_libffi():\n    run(["checkout", "{rev}"])\n'
+        notice = (cs.REPO / "cli/licenses/runtime-libffi-windows.txt").read_bytes()
+        self.assertIn(b"1996-2021", notice)
+        self.assertIn(f"python/cpython-source-deps-libffi-{rev}.tar", cs.dependencies()[0])
+        cs.check_libffi(recipe, notice)
+        for changed in (recipe.replace(rev, "0" * 40), 'def build_libffi(): pass',
+                        'def build_libffi(): pass\ndef other():\n' + recipe.split("\n", 1)[1]):
+            with self.assertRaisesRegex(ValueError, "libffi"):
+                cs.check_libffi(changed, notice)
+        with self.assertRaisesRegex(ValueError, "libffi"):
+            cs.check_libffi(recipe, b"unrelated notice")
+
     def test_invalid_source_paths(self):
         for name in ("x/../file", "x//file", "x\\file", "/file", "C:/file", ".git/file"):
             with self.subTest(name=name), self.assertRaises(ValueError):

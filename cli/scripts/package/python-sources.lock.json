@@ -15,6 +15,7 @@
     "sha256": "a091ab914f2b7d2dbc52e9cf4a225190f72709fc79a64ec44bc61ca4d2908a64",
     "files": {
       "python.exe": "081786173866d86cda1b06aa671848217fa0d635edb6dcd2218644466f4229cd",
+      "DLLs/libffi-8.dll": "729efcb6af2e79a535212aab680cab0f71495f1e531e1f803cc55a963ba6595c",
       "python313.dll": "d1bb95d81550a7008c1676497e05edadabbf90da372b64e22cf0aac618f5b45d",
       "LICENSE.txt": "76900732e5f075b725f754000ad5cab1b2cf89e355c1570138476956b6413cd3"
     }

@@ -58,12 +58,12 @@ REFERENCES = {
     ),
 }
 
-# Windows PBS builds libffi from the CPython dependency branch. This is
-# a versioned reference for attribution, not proof of its exact checkout.
+# PBS 20260728 cpython-windows/build.py clones the branch, then pins this checkout.
+WINDOWS_LIBFFI = "16fad4855b3d8c03b5910e405ff3a04395b39a98"
 WINDOWS_REFERENCES = {
     "libffi": (
-        RAW + "python/cpython-source-deps/e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15/LICENSE",
-        "67894089811f93fca47a76f85e017da6f8582d4ba0905963c6e0f1ad6df7a195",
+        RAW + f"python/cpython-source-deps/{WINDOWS_LIBFFI}/LICENSE",
+        "a61d06e8f7be57928e71e800eb9273b05cb8868c484108afe41e4305bb320dde",
     ),
     "OpenSSL-3": (RAW + "openssl/openssl/openssl-3.5.7/LICENSE.txt", REFERENCES["OpenSSL-3"][1]),
     "Expat": (RAW + "python/cpython/v3.13.14/Modules/expat/COPYING", REFERENCES["Expat"][1]),

@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from PIL import Image, ImageChops
 
 import package_notices
+import python_source
 import runtime_notices
 from bundle import (
     ARCHIVE_ROOT, ARCHIVE_SUFFIX, CLI_NAME, CLI_ROOT, NATIVE_NOTICES, PLATFORM, STEM, TOOLS, WINDOWS,
@@ -169,6 +170,8 @@ def verify(output, run):
     native = [name.replace("/", "-") for name in NATIVE_NOTICES]
     package_notices.check_texts(dest, native + ["TinyXML.txt"] + (["zlib-LICENSE"] if WINDOWS else []))
     if WINDOWS:
+        python_source.check_file(root / "_internal/libffi-8.dll",
+                                 python_source.locked(True)["files"]["DLLs/libffi-8.dll"])
         subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(root / "check-vc.ps1")],
                        check=True, timeout=30)
     for path in (cli, *(root / "backend" / binary_name(name) for name in TOOLS)):

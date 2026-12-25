@@ -48,13 +48,12 @@
     "tar_sha256": "67b8d48d909b50dadcf909e5de99ac555347a03a9b68c2cb97a70abd67565a1e",
     "url": "https://astral-sh.github.io/mirror/files/bzip2-1.0.8.tar.gz"
   },
-  "python/cpython-source-deps-libffi-e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15.tar": {
+  "python/cpython-source-deps-libffi-16fad4855b3d8c03b5910e405ff3a04395b39a98.tar": {
     "cache": "supplement",
-    "path": "cpython-source-deps-libffi-e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15.tar.gz",
-    "sha256": "663f5d15e8e6f0d33438a44784dcd53f8edf72f3575648060be7a1a86240296a",
-    "status": "candidate-reference-only",
-    "tar_sha256": "b993aaf1c20e3d21cb5bb4753044cda44b3a1059c9852da65bd982ec9bb9d345",
-    "url": "https://codeload.github.com/python/cpython-source-deps/tar.gz/e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15"
+    "path": "cpython-source-deps-libffi-16fad4855b3d8c03b5910e405ff3a04395b39a98.tar.gz",
+    "sha256": "f21ae7b0cce58cf9428e01d4d22aac9c3b70722a4e9b2c92b3a97d490a1b401c",
+    "tar_sha256": "c8a029103985b4ca21b538dfe3a7c9608a279d5076ad873afae991f60e377b3d",
+    "url": "https://codeload.github.com/python/cpython-source-deps/tar.gz/16fad4855b3d8c03b5910e405ff3a04395b39a98"
   },
   "python/libffi-3.8.2.tar": {
     "cache": "inputs",

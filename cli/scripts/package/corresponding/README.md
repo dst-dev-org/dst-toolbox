@@ -5,7 +5,7 @@
 - `sources.json` 绑定 Git 修订、树与文件 SHA-256。`project/` 保留该提交完整文件、模式、修改说明、补丁及两端构建脚本。
 - `native/` 含 ktools、ImageMagick、libpng、zlib 的未打补丁源码。`scml/upstream/` 含 Klei 采样器依赖，已移除 XML_Helpers 中旧 MSVC 兼容分支，保留行号。过滤后摘要见 `project/cli/native/scml/filtered.sha256`。构建时统一应用项目补丁。
 - `cargo/` 按 Cargo.lock 包含所有锁定的 .crate。含 MPL-2.0 的 full_moon 和 full_moon_derive 源码，可按 tar.gz 解包。
-- `python/` 和 `sdist/` 提供两版 CPython、对应 python-build-standalone 构建配方、libyaml、Pillow、PyYAML、defusedxml、PyInstaller 和运行钩子来源。另附构建参考用的 OpenSSL、libffi、xz、bzip2、mpdecimal、SQLite、zlib-ng 和 Windows 的 zlib。Win libffi 的 e7a5ad7 仅为构建日期附近的上游候选，不能由浮动分支确定实际构建修订。Windows CPython 自带的 Expat 见 Modules/expat。原始 URL、摘要和清理后 tar 摘要见 `project/cli/scripts/package/corresponding/sources.lock.json`。清理范围包括第三方图像、部分测试和示例、预编译程序、嵌套二进制包及链接。归档是源码参考，不能直接当作原版发行包安装。工具链、系统库、外部 VC 运行库、Python 二进制和 wheels 需另备。
+- `python/` 和 `sdist/` 提供两版 CPython、对应 python-build-standalone 构建配方、libyaml、Pillow、PyYAML、defusedxml、PyInstaller 和运行钩子来源。另附构建参考用的 OpenSSL、libffi、xz、bzip2、mpdecimal、SQLite、zlib-ng 和 Windows 的 zlib。Windows libffi 3.4.2 按 PBS 20260728 的 [build_libffi](https://github.com/astral-sh/python-build-standalone/blob/20260728/cpython-windows/build.py#L984-L1009) 取克隆后检出的 `16fad485`，验包时核对配方、修订和许可原文。Windows CPython 自带的 Expat 见 Modules/expat。原始 URL、摘要和清理后 tar 摘要见 `project/cli/scripts/package/corresponding/sources.lock.json`。清理范围包括第三方图像、部分测试和示例、预编译程序、嵌套二进制包及链接。归档是源码参考，不能直接当作原版发行包安装。工具链、系统库、外部 VC 运行库、Python 二进制和 wheels 需另备。
 
 ## 维护者打包与验包
 

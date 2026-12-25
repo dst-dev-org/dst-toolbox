@@ -4,6 +4,7 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,8 @@ import tarfile
 import tempfile
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from runtime_notices import WINDOWS_LIBFFI, WINDOWS_REFERENCES
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -206,12 +209,30 @@ def create(args):
             shutil.copyfileobj(src, out)
 
 
+def check_libffi(recipe, notice):
+    """Bind the source archive to the Windows build step after git clone."""
+    build = ("\n" + recipe).partition("\ndef build_libffi(")[2].partition("\ndef ")[0]
+    pins = re.findall(r'"checkout",\s*"([0-9a-f]{40})"', build)
+    if pins != [WINDOWS_LIBFFI]:
+        raise ValueError("Windows libffi checkout differs from the pinned recipe")
+    if sha(notice) != WINDOWS_REFERENCES["libffi"][1]:
+        raise ValueError("Windows libffi license differs from the runtime notice")
+
+
 def verify(path):
     files, _, hashes = companion()
     expected = {name: (mode, sha(data)) for name, (mode, data) in files.items()}
     expected.update({name: (REGULAR, digest) for name, digest in hashes.items()})
     with ZipFile(path) as archive:
         verify_members(archive, expected)
+        with tarfile.open(fileobj=BytesIO(archive.read("python/pbs-20260728.tar"))) as pbs:
+            recipe = pbs.extractfile("python-build-standalone-20260728/cpython-windows/build.py").read()
+        source = f"python/cpython-source-deps-libffi-{WINDOWS_LIBFFI}.tar"
+        with tarfile.open(fileobj=BytesIO(archive.read(source))) as ffi:
+            notice = ffi.extractfile(f"cpython-source-deps-{WINDOWS_LIBFFI}/LICENSE").read()
+        check_libffi(recipe.decode("utf-8"), notice)
+        if notice != archive.read("project/cli/licenses/runtime-libffi-windows.txt"):
+            raise ValueError("Windows libffi notice differs from source")
 
 
 def main():
