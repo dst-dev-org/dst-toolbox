@@ -8,6 +8,8 @@
 
 [0.6.0 变更记录](CHANGELOG.md)列出本版范围与验收边界。构建脚本生成的 `local-preview` 目录包仅供内部验证，分发条件见 [NOTICE](NOTICE)。源码快照不带编译好的后端。
 
+已有可信运行包时，按[一条命令安装、更新、回退与卸载](cli/install/README.md)操作。macOS arm64 和 Windows x64 均可按用户安装，无需 Python 或编译工具。两个 Skill 可分别发现默认安装，卸载后仍可独立使用。
+
 与 `dst-mod-dev-skill` 的美术流程配合时，按 `--json capabilities` 中的动作、报告主版本 1 和 `doctor --for` 判断能否执行。缺少依赖时仍可按 Skill 的人工路径检查项目。工具箱与 Skill 分开安装、独立版本管理。
 
 [cli/](cli/README.md) 支持 ZIP、ANIM、BILD、KTEX 检查，JSON 帧动画创作、SCML 转换和 Build 换皮。Python 3.11+ 可直接查看能力。转换依赖和 macOS arm64／Windows x64 本机构建见[使用说明](cli/README.md)。现有独立脚本继续可用，两个 Skill 均可独立安装。

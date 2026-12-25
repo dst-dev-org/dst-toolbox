@@ -14,7 +14,8 @@ def main():
     if src==dst or not (src/'SKILL.md').is_file() or not (dst/'SKILL.md').is_file():
         p.error('specify two independent Skill roots containing SKILL.md')
     files={}
-    for name in ('scripts/resolve_paths.ps1','scripts/resolve_paths.sh',
+    for name in ('scripts/find_toolbox.ps1','scripts/find_toolbox.sh',
+                 'scripts/resolve_paths.ps1','scripts/resolve_paths.sh',
                  'scripts/setup_raw.ps1','scripts/setup_raw.sh',
                  'references/maintain/maintain-log.md'):
         target=dst/name
