@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,47 @@ class WindowsPreflight(unittest.TestCase):
         script = (KTECH / "build-windows.ps1").read_text(encoding="utf-8")
         self.assertNotIn("gitbin", script)
         self.assertNotIn("ItemType Junction", script)
-        self.assertIn("check-shell.mk", script)
+        self.assertIn("check-shell.ps1", script)
+        self.assertIn("check-shell.mk", (KTECH / "check-shell.ps1").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(os.name == "nt" or shutil.which("pwsh"), "requires PowerShell 7")
+    def test_git_shell_path_order(self):
+        with tempfile.TemporaryDirectory(prefix="Git test ") as root:
+            base = Path(root).resolve()
+            if os.name == "nt":
+                # Standalone tests may have only GIT_BASH and MINGW_ROOT set.
+                git = os.environ.get("GIT_BASH")
+                mingw = os.environ.get("MINGW_ROOT")
+                make = (Path(mingw) / "bin/mingw32-make.exe" if mingw
+                        else shutil.which("mingw32-make.exe"))
+                shell = (Path(git).parents[1] / "usr/bin/sh.exe" if git else None)
+                if not shell or not shell.is_file():
+                    shell = shutil.which("sh.exe")
+                self.assertTrue(make and shell, "Git sh.exe and MinGW Make required")
+                expected = Path(shell)
+            else:
+                make = "make"
+                expected = base / "Git" / "sh.exe"
+                expected.parent.mkdir()
+                expected.symlink_to("/bin/bash")
+            other = base / "other"
+            other.mkdir()
+            (other / "sh.exe").touch(mode=0o755)
+            for first, second in ((expected.parent, other), (other, expected.parent)):
+                with self.subTest(first=first):
+                    probe = base / ("shadowed" if first == other else "selected")
+                    path = os.pathsep.join((str(first), str(second), os.environ["PATH"]))
+                    result = subprocess.run(
+                        ["pwsh", "-NoProfile", "-NonInteractive", "-File", KTECH / "check-shell.ps1",
+                         "-Make", make, "-ProbeDir", probe, "-GitShell", expected, "-ShellArg", "sh.exe"],
+                        cwd=base, env=dict(os.environ, PATH=path), capture_output=True, timeout=30)
+                    if first == other:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(b"shadowed", result.stderr)
+                        self.assertFalse(probe.exists())
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn(b"git_shell_ok", result.stdout)
 
     @unittest.skipUnless(sys.platform == "darwin", "exercise the make recipe with a Bash fixture")
     def test_recipe_verifies_actual_shell_with_spaces(self):

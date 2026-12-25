@@ -86,25 +86,12 @@ if (-not (Test-Path -LiteralPath $pkgConfig)) { Copy-Item -LiteralPath (Join-Pat
 # A basename keeps "Program Files" out of makefile expansion. Do not create
 # a directory junction to the Git installation or accept a different sh.exe.
 $shellArg = 'sh.exe'
-$previousShell = $env:DST_EXPECTED_SH
 try {
-    if ((Get-Command $shellArg -CommandType Application).Source -ne $gitShell) {
-        throw 'The selected Git sh.exe is shadowed on PATH.'
-    }
-    $env:DST_EXPECTED_SH = $gitShell.Replace('\', '/')
-    $probeDir = Join-Path $Run 'tmp\make-shell'
-    New-Item -ItemType Directory -Path $probeDir | Out-Null
-    $recipe = Join-Path $PSScriptRoot 'check-shell.mk'
-    $result = & $make --no-print-directory -C $probeDir -f $recipe "SHELL=$shellArg" check
-    if ($LASTEXITCODE -ne 0 -or $result -cnotcontains 'git_shell_ok') {
-        throw 'MinGW Make could not run the selected Git sh.exe.'
-    }
-    Write-Output 'git_shell_ok'
+    & (Join-Path $PSScriptRoot 'check-shell.ps1') -Make $make -ProbeDir (Join-Path $Run 'tmp\make-shell') `
+        -GitShell $gitShell -ShellArg $shellArg
 } catch {
     [Console]::Error.WriteLine("preflight_shell_failed: $($_.Exception.Message)")
     exit 75
-} finally {
-    $env:DST_EXPECTED_SH = $previousShell
 }
 $makeArg = $make.Replace('\', '/')
 $runArg = $Run.Replace('\', '/')
