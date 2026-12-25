@@ -6,8 +6,16 @@
     "provenance": "built",
     "verified": 84
   },
-  "phase": "waiting_windows",
+  "phase": "waiting_mac",
   "revision": "ba7f71bad7bf998c525c92f86d47a561016daf62",
   "schema": 1,
-  "tree": "d5ce2a00aaded919f8564b7b12cf576a18b9f074"
+  "tree": "d5ce2a00aaded919f8564b7b12cf576a18b9f074",
+  "windows": {
+    "archive": "f54a49d8e43d335c283bcd886ba59b8bb90964273706e15dabbc268480e5fe72",
+    "checks": 15,
+    "exchange": "b0470d0adb62a16ab5f492266e4778a787a4313d090a2b4c79a80cd883a171db",
+    "provenance": "built",
+    "qa": 31,
+    "verified": 83
+  }
 }
