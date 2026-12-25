@@ -1,14 +1,13 @@
 {
-  "failure": "build_failed",
   "mac": {
-    "archive": "84cb365c33f10c9f36e9e1904a507919046c9613919cc87a40cdb18a489db335",
+    "archive": "68048859f92435bc0388dc6872a0096e8651bcb6ff3a767404388e6388b0a30b",
     "checks": 8,
-    "exchange": "3f7eb95ceb9bed64ee79b7caf8ba6707a785449cf38033a8b3cafdef811e4dd0",
+    "exchange": "b14f35dff0a9b9fc7f7fbfefad6276d1c8bf3b9688a76435e8b32cd88d30dbb1",
     "provenance": "built",
     "verified": 84
   },
-  "phase": "windows_failed",
-  "revision": "fe9e43693a46587fcf7049842118e29c78a7fd7c",
+  "phase": "waiting_windows",
+  "revision": "bc8afcf31039f66df10240eb1fffb3f68a9b8564",
   "schema": 1,
-  "tree": "91d592eec00b7bc58b1f39e7ec0dcaf19e317d63"
+  "tree": "f12bb260931cb02d9342f5cd8518c3192c67dd03"
 }
