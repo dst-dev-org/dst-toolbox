@@ -29,7 +29,14 @@ bash install.sh --package dst-toolbox-0.6.0-macos-arm64.tar.gz
 | 回退 | `bash install.sh rollback` | `.\install.ps1 -Action rollback` |
 | 卸载 | `bash install.sh uninstall` | `.\install.ps1 -Action uninstall` |
 
-保留安装脚本供下次使用。请把脚本、下载包和自己的项目放在安装目录外。出现 `modified_install` 或 `unmanaged_root` 时先检查目录归属并备份个人文件。卸载只处理受管版本和安装器添加的 PATH 项，保留 Skill、知识库及用户配置。
+保留安装脚本供下次使用。请把脚本、下载包和自己的项目放在安装目录外。卸载只处理受管版本和安装器添加的 PATH 项，保留 Skill、知识库及用户配置。
+
+### 出现提示时
+
+- `path_not_registered` 表示当前 shell 不支持自动写入登录配置。macOS 仅为 zsh 和 Bash 写入 PATH，其他 shell 可直接使用下方绝对路径。卸载遇到 `path_registered` 时去掉 `--no-path` 或 `-NoPath`，允许移除安装时添加的条目。
+- 若 Windows 策略阻止运行脚本，请使用所在环境批准的流程。更新或卸载前先关闭仍在运行的工具箱程序。PATH 变更通知失败时可在下次登录后再确认。
+- macOS 更新中断后，可先运行 `status` 查看仍生效的版本。`interrupted_update` 表示有待处理的切换记录，下次变更操作会核对版本和清单并尝试恢复。
+- 出现 `modified_install`、`unmanaged_root`、`recovery_required` 或 `restore_failed` 时保留安装目录和报告中的 `recovery` 目录，先核实文件归属并备份个人文件。不要批量删除暂存目录。若 `passed=true` 且有 `cleanup_pending`，操作已生效，仍有暂存内容待检查。
 
 ## 两个 Skill 如何找到工具箱
 
@@ -50,6 +57,22 @@ python -B cli/install/verify_install.py --package "$zip" --sha256 $sha --wiki "$
 python -B cli/install/verify_install.py --package "$zip" --sha256 $sha --wiki "$wiki" --mod "$mod" --shell pwsh
 ```
 
-分别记录已安装的 64 位 PowerShell 版本、退出码及结果 JSON。若某个宿主不可用或策略禁止执行，报告具体限制。预期每个宿主退出 0、`passed=true`、`calls=21`。失败保留首个错误。不要修改真实 PATH、用户配置或原包。
+分别记录已安装的 64 位 PowerShell 版本、退出码及结果 JSON。若某个宿主不可用或策略禁止执行，报告具体限制。预期每个宿主退出 0、`passed=true`、`calls=25`。失败保留首个错误。不要修改真实 PATH、用户配置或原包。
 
-脚本使用临时用户目录和 `-NoPath`，覆盖安装、重复安装、两个 Skill 自动发现、Wiki 读取、PNG 转 TEX 与校验、缺动作降级、摘要拒绝、同版本换包、回退、自检、卸载和无工具降级。换包只改临时副本的归档元数据。真实注册表写入和在线下载需单独验收。
+另在两个宿主下跑隔离故障测试，报告每次通过、失败、跳过数及跳过原因。下面的环境变量只传给测试进程。
+
+```powershell
+python -B -c "import os, runpy; os.environ['DST_INSTALL_SHELL']='powershell'; runpy.run_path('cli/install/windows/test_install.py',run_name='__main__')" -v
+python -B -c "import os, runpy; os.environ['DST_INSTALL_SHELL']='pwsh'; runpy.run_path('cli/install/windows/test_install.py',run_name='__main__')" -v
+```
+
+脚本在 `CREATE_NO_WINDOW` 下通过 `-File` 直接调用两个入口，不预设控制台编码。使用中文临时用户目录和 `-NoPath`，覆盖安装、重复安装、两个 Skill 自动发现、Wiki 读取、PNG 转 TEX 与校验、缺动作降级、摘要拒绝、两次连续换包、双向回退、自检、卸载和无工具降级。换包只改临时副本的归档元数据。真实注册表写入和在线下载需单独验收。
+
+## macOS 隔离验收
+
+在工具箱仓根设置 `archive`、`sha`、`wiki`、`mod`，分别指向可信归档、摘要及两个 Skill 根。安装器单测使用归档旁的 `SHA256SUMS`，联测使用显式摘要。
+
+```bash
+DST_MAC_PACKAGE="$archive" python3 -B cli/install/macos/test_install.py -v
+python3 -B cli/install/verify_install.py --package "$archive" --sha256 "$sha" --wiki "$wiki" --mod "$mod"
+```

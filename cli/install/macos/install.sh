@@ -2,7 +2,7 @@
 # Single-file installer. macOS provides Perl, bsdtar and curl. No Python or Homebrew.
 set -eu
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
-unset PERL5LIB PERLLIB PERL5OPT CDPATH
+unset PERL5LIB PERLLIB PERL5OPT PERL_UNICODE PERLIO PERL5DB CDPATH
 exec /usr/bin/perl -f - "$@" <<'PERL'
 use strict;
 use warnings;
@@ -15,16 +15,23 @@ use File::Temp qw(tempfile);
 use Fcntl qw(:flock);
 use Getopt::Long qw(GetOptions :config no_auto_abbrev no_ignore_case);
 use Encode qw(decode_utf8);
+use POSIX ();
 
 umask 0077;
+binmode STDOUT, ':raw';
 my $home = $ENV{HOME} // '';
-my $root = "$home/.local/share/dst-toolbox";
-my ($source, $pin, $no_path, $help, $recovery);
+$home =~ s{(?<=[^/])/$}{};
+my ($root, $source, $pin, $no_path, $help, $recovery, $detail);
+my @warnings;
+my $max_archive = 128 * 1024 * 1024;
 my $action = @ARGV && $ARGV[0] !~ /^-/ ? shift : 'install';
 my $sha = qr/[a-f0-9]{64}/;
 my $version = qr/(?:0|[1-9][0-9]{0,7})(?:\.(?:0|[1-9][0-9]{0,7})){2}/;
 
-sub fail { die "$_[0]\n" }
+sub fail {
+    $detail = $_[1] if defined $_[1];
+    die "$_[0]\n";
+}
 sub exists_path { return -e $_[0] || -l $_[0] }
 sub read_file {
     open my $fh, '<:raw', $_[0] or fail('read_failed');
@@ -43,16 +50,28 @@ sub digest {
 }
 sub capture {
     my ($code, @cmd) = @_;
-    my $pid = open my $fh, '-|', @cmd;
+    my $pid = open my $fh, '-|';
     defined $pid or fail($code);
-    local $SIG{ALRM} = sub { kill 'KILL', $pid; fail($code) };
-    local $/;
+    if (!$pid) {
+        setpgrp(0, 0) or POSIX::_exit(126);
+        exec {$cmd[0]} @cmd or POSIX::_exit(127);
+    }
+    binmode $fh, ':raw';
+    my $stop = sub { alarm 0; kill 'KILL', -$pid, $pid; fail($code) };
+    local $SIG{ALRM} = $stop;
+    my $out = '';
     alarm 180;
-    my $out = <$fh>;
+    while (1) {
+        my $n = sysread $fh, my $chunk, 65536;
+        $stop->() unless defined $n;
+        last unless $n;
+        $out .= $chunk;
+        $stop->() if length($out) > 4 * 1024 * 1024;
+    }
     my $ok = close $fh;
     alarm 0;
     $ok or fail($code);
-    return $out // '';
+    return $out;
 }
 sub object {
     my ($raw, $error) = @_;
@@ -68,22 +87,26 @@ sub safe_path {
     my ($path) = @_;
     $path =~ m{^/[^/]} && $path !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$|[\x00-\x1f:]} or fail('invalid_path');
     for (my $dir = $path; $dir ne '/'; $dir = dirname($dir)) {
-        next if $dir eq '/var' || $dir eq '/tmp';
-        !-l $dir or fail('linked_path');
+        next unless -l $dir;
+        ($dir eq '/var' || $dir eq '/tmp') && (lstat $dir)[4] == 0 &&
+            readlink($dir) eq "private$dir" or fail('linked_path');
     }
 }
 
 sub fetch_package {
     my ($archive) = @_;
     my $remote = $source =~ m{^https://}i;
-    $source !~ m{^[a-z]+://}i || $remote or fail('https_required');
+    $source !~ m{^[a-z][a-z0-9+.-]*://}i || $remote or fail('https_required');
     if (!$remote) {
         -f $source or fail('package_missing');
+        -s $source <= $max_archive or fail('package_too_large');
         if (!defined $pin) {
             my $sums = dirname($source).'/SHA256SUMS';
             -f $sums or fail('checksum_required');
             my $name = basename($source);
-            my @hits = read_file($sums) =~ /^([a-fA-F0-9]{64}) [ *]\Q$name\E\r?$/mg;
+            my $data = read_file($sums);
+            $data =~ s/^\xef\xbb\xbf//;
+            my @hits = $data =~ /^([a-fA-F0-9]{64}) [ *]\Q$name\E\r?$/mg;
             @hits == 1 or fail('checksum_required');
             $pin = $hits[0];
         }
@@ -92,11 +115,13 @@ sub fetch_package {
     $pin = lc $pin;
     if ($remote) {
         system('/usr/bin/curl', '-q', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
+               '--max-filesize', $max_archive,
                '--connect-timeout', '20', '--max-time', '300', '--output', $archive, '--', $source)
             == 0 or fail('download_failed');
     } else {
         copy($source, $archive) or fail('copy_failed');
     }
+    -s $archive <= $max_archive or fail('package_too_large');
     digest($archive) eq $pin or fail('checksum_mismatch');
 }
 
@@ -105,19 +130,26 @@ sub fetch_package {
 sub extract {
     my ($archive, $work) = @_;
     my (%seen, %links, $folder);
+    local $ENV{LC_ALL} = 'C';
+    my $total = 0;
     my @list = split /\n/, capture('invalid_archive', '/usr/bin/tar', '-tzf', $archive);
-    my @details = split /\n/, capture('invalid_archive', '/usr/bin/tar', '-tvzf', $archive);
+    @list <= 4096 or fail('invalid_archive');
+    my @details = split /\n/, capture('invalid_archive', '/usr/bin/tar', '--numeric-owner', '-tvzf', $archive);
     @list && @list == @details or fail('invalid_archive');
     for my $name (@list) {
         my $line = shift @details;
         my ($top) = $name =~ m{\A(dst-toolbox-$version-macos-arm64)/};
         $folder //= $top;
-        defined($top) && $folder eq $top && $line =~ /^[-dl]/ &&
+        my ($size) = $line =~ /^[-dl]\S*\s+\d+\s+\d+\s+\d+\s+(\d+)\s/;
+        defined($size) && ($total += $size) <= 512 * 1024 * 1024 or fail('invalid_archive');
+        my $key = lc $name;
+        $key =~ s{/$}{};
+        defined($top) && $folder eq $top &&
             $name =~ m{\A[\w./+@-]+\z} && $name !~ m{/\.\.?/|/\.\.?\z|//} &&
-            !$seen{lc $name}++ or fail('invalid_archive');
+            !$seen{$key}++ or fail('invalid_archive');
         if ($line =~ /^l/) {
             my ($lib) = $name =~ m{^\Q$folder\E/_internal/([\w.+-]+\.dylib)$};
-            defined($lib) && $line =~ m{ -> PIL/\.dylibs/\Q$lib\E$} or fail('invalid_archive');
+            defined($lib) && $line =~ m{ \Q$name\E -> PIL/\.dylibs/\Q$lib\E\z} or fail('invalid_archive');
             $links{lc $name} = 1;
         }
     }
@@ -126,7 +158,8 @@ sub extract {
             index($name, "$link/") != 0 or fail('invalid_archive');
         }
     }
-    system('/usr/bin/tar', '-xzf', $archive, '--no-same-owner', '-C', $work) == 0 or fail('invalid_archive');
+    system('/usr/bin/tar', '-xzf', $archive, '--no-same-owner', '--no-same-permissions',
+           '--no-fflags', '--no-xattrs', '--no-mac-metadata', '-C', $work) == 0 or fail('invalid_archive');
     return "$work/$folder";
 }
 
@@ -173,12 +206,12 @@ sub inspect {
                     $target eq "PIL/.dylibs/$leaf" && readlink($file) eq $target &&
                     -f $file or fail($bad);
             } elsif (-d $file) {
-                delete $folders{$name} or fail($bad);
+                delete $folders{$name} or fail($bad, $name);
                 push @pending, "$name/";
             } else {
                 my $expected = delete $files{$name};
                 defined($expected) && -f $file && (stat($file))[3] == 1 &&
-                    digest($file) eq $expected or fail($bad);
+                    digest($file) eq $expected or fail($bad, $name);
             }
         }
     }
@@ -217,12 +250,16 @@ sub profile_change {
     my ($record, $remove) = @_;
     return if !$remove && $no_path;
     return if $remove && !$record->{profile};
+    safe_path($home);
     my $name = '.zprofile';
     if ($remove) {
         $name = $record->{profile};
     } elsif (($ENV{SHELL} // '') =~ m{/bash$}) {
         ($name) = grep { -e "$home/$_" } qw(.bash_profile .bash_login .profile);
         $name //= '.bash_profile';
+    } elsif (($ENV{SHELL} // '') !~ m{/zsh$}) {
+        push @warnings, 'path_not_registered';
+        return;
     }
     $name =~ /^\.(?:zprofile|bash_profile|bash_login|profile)\z/ or fail('profile_changed');
     my $profile = "$home/$name";
@@ -238,20 +275,19 @@ sub profile_change {
     my $old = $exists ? read_file($profile) : '';
     my $quoted = $root;
     $quoted =~ s/'/'\\''/g;
-    my $line = "export PATH='$quoted/current':\"\$PATH\" # dst-toolbox managed\n";
+    my $line = "export PATH='$quoted/current':\"\$PATH\" # dst-toolbox managed";
     my $new = $old;
     if ($remove) {
-        return unless $exists && $old =~ /^\Q$line\E/m;
-        $new =~ s/^\Q$line\E//m;
+        return unless $exists && $new =~ s/^\Q$line\E\r?(?:\n|\z)//m;
         chop $new if $record->{separator} && sha256_hex($new) eq $record->{before};
     } else {
-        return if $old =~ /^\Q$line\E/m;
+        return if $old =~ /^\Q$line\E\r?$/m;
         $record->{profile} = $name;
         $record->{created} = $exists ? 0 : 1;
         $record->{separator} = length($old) && $old !~ /\n\z/ ? 1 : 0;
         $new .= "\n" if $record->{separator};
         $record->{before} = sha256_hex($new);
-        $new .= $line;
+        $new .= "$line\n";
     }
     $writable->();
     return sub {
@@ -261,7 +297,8 @@ sub profile_change {
         if ($remove && $record->{created} && !length($new)) {
             unlink $profile or fail('profile_write_failed');
         } else {
-            my ($fh, $temp) = tempfile('.dst-profile-XXXXXXXX', DIR => $home, UNLINK => 1);
+            my ($fh, $temp) = eval { tempfile('.dst-profile-XXXXXXXX', DIR => $home, UNLINK => 1) };
+            $fh or fail('profile_write_failed');
             print {$fh} $new or fail('profile_write_failed');
             close $fh or fail('profile_write_failed');
             if ($exists) { chmod((stat($profile))[2] & 0777, $temp) or fail('profile_write_failed') }
@@ -270,24 +307,102 @@ sub profile_change {
     };
 }
 
+# Publish the intent before adding a slot. The atomic current rename is the
+# commit point. No directory is chosen for removal by age or version number.
+sub begin_switch {
+    my ($work, $from, $previous, $to, $candidate) = @_;
+    my $intent = {
+        receipt => digest("$root/install.json"), from => $from, previous => $previous, to => $to,
+        incoming => digest("$candidate/manifest.json"),
+        retiring => $previous ? digest("$root/releases/$previous/manifest.json") : undef,
+    };
+    my $contents = encode_json($intent);
+    write_file("$work/intent", $contents);
+    !exists_path("$root/.switch.json") && rename("$work/intent", "$root/.switch.json")
+        or fail('write_failed');
+    return $contents;
+}
+
+sub interrupted_switch {
+    my ($active, $versions) = @_;
+    my $marker = "$root/.switch.json";
+    my $bad = 'recovery_required';
+    $recovery = $root;
+    -f $marker && !-l $marker && (stat $marker)[3] == 1 or fail($bad);
+    my $txn = object(read_file($marker), $bad);
+    my ($from, $old, $to) = @$txn{qw(from previous to)};
+    my %allowed;
+    for my $slot ($from, $to, (defined $old ? $old : ())) {
+        defined($slot) && $slot =~ /\A$sha\z/ && !$allowed{$slot}++ or fail($bad);
+    }
+    ($txn->{receipt} // '') eq digest("$root/install.json") && exists($versions->{$from})
+        && ($active eq $from || $active eq $to) or fail($bad);
+    $allowed{$_} or fail($bad) for keys %$versions;
+    my $committed = $active eq $to;
+    my $previous = $committed ? $from : $old;
+    my $extra = $committed ? $old : $to;
+    !defined($previous) || exists($versions->{$previous}) or fail($bad);
+    for my $pair ([$old, 'retiring'], [$to, 'incoming']) {
+        my ($slot, $field) = @$pair;
+        next unless defined($slot) && exists $versions->{$slot};
+        digest("$root/releases/$slot/manifest.json") eq ($txn->{$field} // '') or fail($bad);
+    }
+    if ($action eq 'status') {
+        push @warnings, 'interrupted_update';
+    } else {
+        if (defined($extra) && exists $versions->{$extra}) {
+            my $temp = staging(dirname($root));
+            my $path = "$root/releases/$extra";
+            $temp->unlink_on_destroy(0);
+            rename $path, "$temp/retired" or fail($bad);
+            $recovery = "$temp";
+            if (!eval { inspect("$temp/retired", 1); 1 }) {
+                my $error = $@;
+                !exists_path($path) && rename("$temp/retired", $path) or fail('restore_failed');
+                $temp->unlink_on_destroy(1);
+                $recovery = $root;
+                die $error;
+            }
+            $temp->unlink_on_destroy(1);
+            $recovery = $root;
+            delete $versions->{$extra};
+        }
+        unlink $marker or fail($bad);
+        push @warnings, 'recovered_update';
+    }
+    $recovery = undef;
+    return $previous;
+}
+
 sub state {
     my ($base) = @_;
     my $bad = 'unmanaged_root';
-    -d $base && join(',', names($base)) eq 'current,install.json,releases' &&
-        -l "$base/current" && -d "$base/releases" && !-l "$base/releases" &&
+    -d $base && !-l $base or fail($bad);
+    my $pending = exists_path("$base/.switch.json");
+    for my $leaf (names($base)) {
+        $leaf =~ /\A(?:current|install\.json|releases|\.switch\.json)\z/ or fail($bad, $leaf);
+    }
+    -l "$base/current" && -d "$base/releases" && !-l "$base/releases" &&
         -f "$base/install.json" && !-l "$base/install.json" or fail($bad);
     my $record = object(read_file("$base/install.json"), $bad);
     ($record->{owner} // '') eq 'dst-toolbox/macos/v1' &&
-        $record->{location} eq sha256_hex($root) or fail($bad);
+        ($record->{location} // '') eq sha256_hex($root) or fail($bad);
     my ($active) = readlink("$base/current") =~ m{\Areleases/($sha)\z};
     my @slots = names("$base/releases");
-    $active && @slots <= 2 && grep($_ eq $active, @slots) or fail($bad);
+    $active && @slots <= 3 && grep($_ eq $active, @slots) or fail($bad);
     my %versions;
     for my $slot (@slots) {
         $slot =~ /\A$sha\z/ or fail($bad);
         $versions{$slot} = inspect("$base/releases/$slot", 1);
     }
     my ($previous) = grep { $_ ne $active } @slots;
+    if ($pending) {
+        $base eq $root or fail($bad);
+        $previous = interrupted_switch($active, \%versions);
+    } elsif (@slots > 2) {
+        $recovery = $base;
+        fail('recovery_required');
+    }
     return ($record, $active, $previous, \%versions);
 }
 
@@ -299,6 +414,12 @@ sub lower_version {
     return 0;
 }
 
+sub staging {
+    my ($parent) = @_;
+    return eval { File::Temp->newdir('.dst-stage-XXXXXXXX', DIR => $parent) }
+        || fail('unwritable_root');
+}
+
 sub run {
     my $needs = $action eq 'install' || $action eq 'update';
     $action =~ /\A(?:install|update|rollback|uninstall|status)\z/ &&
@@ -308,21 +429,30 @@ sub run {
         or fail('unsupported_platform');
     safe_path($root);
     my $parent = dirname($root);
+    if (!-d $parent) {
+        return {changed => JSON::PP::false} if $action eq 'uninstall';
+        $action eq 'install' or fail('not_installed');
+        eval { make_path($parent, {mode => 0700}); 1 } or fail('unwritable_root');
+    }
+    open my $lock, '<', $parent or fail('unwritable_root');
+    flock($lock, LOCK_EX|LOCK_NB) or fail('install_busy');
+    safe_path($root);
     my $installed = exists_path($root);
     if (!$installed && $action eq 'uninstall') { return { changed => JSON::PP::false } }
     $installed || $action eq 'install' or fail('not_installed');
-    if (!$installed) { make_path($parent, {mode => 0700}) }
-    open my $lock, '<', $parent or fail('unwritable_root');
-    flock($lock, LOCK_EX|LOCK_NB) or fail('install_busy');
     my ($record, $active, $previous, $versions);
+    my $register;
     if ($installed) {
         ($record, $active, $previous, $versions) = state($root);
         if ($action eq 'status') {
             return {version => $versions->{$active}, sha256 => $active,
                     previous => ($previous ? $versions->{$previous} : undef)};
         }
+    } else {
+        $record = {owner => 'dst-toolbox/macos/v1', location => sha256_hex($root)};
+        $register = profile_change($record, 0);
     }
-    my $work = File::Temp->newdir('.dst-stage-XXXXXXXX', DIR => $parent);
+    my $work = staging($parent);
     # Never auto-clean the only copy of an existing installation on restore failure.
     my $protect = sub {
         $work->unlink_on_destroy(!$_[0]);
@@ -332,7 +462,10 @@ sub run {
         $no_path && $record->{profile} and fail('path_registered');
         my $change = profile_change($record, 1);
         $protect->(1);
-        rename $root, "$work/removed" or fail('remove_failed');
+        if (!rename $root, "$work/removed") {
+            $protect->(0);
+            fail('remove_failed');
+        }
         if (!eval { state("$work/removed"); $change->() if $change; 1 }) {
             my $error = $@;
             !exists_path($root) && rename("$work/removed", $root) or fail('restore_failed');
@@ -363,17 +496,19 @@ sub run {
     probe($candidate, $v);
     inspect($candidate, 1);
     if (!$installed) {
-        $record = {owner => 'dst-toolbox/macos/v1', location => sha256_hex($root)};
-        my $change = profile_change($record, 0);
         my $new = "$work/new";
         mkdir($new) && mkdir("$new/releases") or fail('write_failed');
         write_file("$new/install.json", encode_json($record));
         rename $candidate, "$new/releases/$pin" or fail('write_failed');
         symlink "releases/$pin", "$new/current" or fail('write_failed');
         !exists_path($root) && rename($new, $root) or fail('install_failed');
-        if ($change && !eval { $change->(); 1 }) {
+        if ($register && !eval { $register->(); 1 }) {
             my $error = $@;
+            $recovery = $root;
             rename $root, "$work/aborted" or fail('restore_failed');
+            $protect->(1);
+            state("$work/aborted");
+            $protect->(0);
             die $error;
         }
     } else {
@@ -384,10 +519,26 @@ sub run {
         my $fresh = !$previous || $pin ne $previous;
         symlink "releases/$pin", "$work/current" or fail('write_failed');
         if ($fresh) {
-            rename $candidate, "$root/releases/$pin" or fail('write_failed');
+            my $intent = begin_switch($work, $active, $previous, $pin, $candidate);
+            if (!rename $candidate, "$root/releases/$pin") {
+                my $marker = "$root/.switch.json";
+                $recovery = $root unless eval {
+                    -f $marker && !-l $marker && read_file($marker) eq $intent && unlink $marker
+                };
+                fail('write_failed');
+            }
         }
+        # The candidate may already have been visible to another caller. Never
+        # let automatic cleanup remove files added during a failed activation.
+        my $withdraw = sub {
+            $protect->(1);
+            rename "$root/releases/$pin", $candidate or fail('restore_failed');
+            unlink "$root/.switch.json" or fail('restore_failed');
+            inspect($candidate, 1);
+            $protect->(0);
+        };
         if (!rename "$work/current", "$root/current") {
-            rename "$root/releases/$pin", $candidate if $fresh;
+            $withdraw->() if $fresh;
             fail('switch_failed');
         }
         if ($fresh && $previous) {
@@ -401,28 +552,38 @@ sub run {
                 if ($moved) {
                     !exists_path($old_dir) && rename("$work/retired", $old_dir) or fail('restore_failed');
                 }
-                rename "$root/releases/$pin", $candidate or fail('restore_failed');
-                $protect->(0);
+                $withdraw->();
                 die $error;
             }
             $protect->(0);
         }
+        if ($fresh && !unlink "$root/.switch.json") { push @warnings, 'cleanup_pending' }
     }
     return {version => $v, sha256 => $pin, changed => JSON::PP::true};
 }
 
 my $result = eval {
-    GetOptions('package=s' => \$source, 'sha256=s' => \$pin, 'root=s' => \$root,
-               'no-path' => \$no_path, 'help' => \$help) && !@ARGV or fail('invalid_arguments');
+    {
+        local $SIG{__WARN__} = sub { fail('invalid_arguments') };
+        GetOptions('package=s' => \$source, 'sha256=s' => \$pin, 'root=s' => \$root,
+                   'no-path' => \$no_path, 'help' => \$help) && !@ARGV or fail('invalid_arguments');
+    }
     if ($help) {
         print "bash install.sh [install|update|rollback|status|uninstall] [--package FILE_OR_HTTPS] [--sha256 HEX] [--root ABS] [--no-path]\n";
         exit 0;
     }
+    if (!defined $root) {
+        safe_path($home);
+        $root = "$home/.local/share/dst-toolbox";
+    }
+    $root =~ s{(?<=[^/])/$}{};
     run();
 };
 my $code = $result ? 'ok' : ($@ =~ /\A([a-z_]+)\n\z/ ? $1 : 'install_failed');
 my %extra = defined($recovery) ? (recovery => decode_utf8($recovery)) : ();
-print encode_json({ action => decode_utf8($action), code => $code, root => decode_utf8($root), %extra,
+$extra{warnings} = \@warnings if @warnings;
+$extra{detail} = decode_utf8($detail) if defined $detail;
+print encode_json({ action => decode_utf8($action), code => $code, root => decode_utf8($root // ''), %extra,
                     passed => $result ? JSON::PP::true : JSON::PP::false, %{$result // {}} }), "\n";
 exit($result ? 0 : 2);
 PERL

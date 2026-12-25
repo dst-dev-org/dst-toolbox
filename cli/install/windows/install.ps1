@@ -1,7 +1,5 @@
 # DST Toolbox Windows x64 installer. Run with Windows PowerShell 5.1 or PowerShell 7.
-[CmdletBinding()]
 param(
-    [ValidateSet('install','update','rollback','uninstall','status')]
     [string] $Action = 'install',
     [string] $Package,
     [string] $Sha256,
@@ -10,6 +8,32 @@ param(
 )
 
 $script:FailureCode = 'invalid_arguments'
+$script:Recovery = $null
+$script:Cleanup = $null
+$script:UnexpectedArguments = $args.Count
+
+function ConvertTo-AsciiJson($Value) {
+    # Escape UTF-16 units (including surrogate pairs) before the host encodes
+    # the pipeline. A background process may have no console at all.
+    $json = $Value | ConvertTo-Json -Depth 6 -Compress
+    return [regex]::Replace($json, '[^\x00-\x7f]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+}
+
+function Get-InstallFailure($Message) {
+    $failure = [ordered]@{passed=$false; code=$script:FailureCode; action=$Action; root=$Root; error=$Message}
+    if ($script:Recovery) { $failure.recovery = $script:Recovery }
+    if ($script:Cleanup) { $failure.cleanup = $script:Cleanup; $failure.warnings = @('cleanup_pending') }
+    return $failure
+}
+
+function Assert-Arguments {
+    if ($script:UnexpectedArguments -or $Action -notin 'install','update','rollback','uninstall','status') {
+        throw 'Expected install, update, rollback, uninstall or status.'
+    }
+    if ($Action -in 'install','update') {
+        if (-not $Package) { throw 'Specify -Package with an explicit ZIP.' }
+    } elseif ($Package -or $Sha256) { throw 'This action does not accept a ZIP or checksum.' }
+}
 
 function Get-Sha([string] $Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -40,19 +64,30 @@ function Get-InstallRoot {
     return $path
 }
 
+function Resolve-Redirect([Uri] $Uri, [Uri] $Location) {
+    if (-not $Location -or [string]::IsNullOrWhiteSpace($Location.OriginalString)) {
+        throw 'Missing redirect Location.'
+    }
+    $next = [Uri]::new($Uri, $Location)
+    if ($next.Scheme -ne 'https' -or $next.UserInfo -or -not $next.Host) { throw 'Invalid HTTPS redirect.' }
+    return $next
+}
+
 function Save-HttpsArchive([Uri] $Uri, [string] $Destination) {
     Add-Type -AssemblyName System.Net.Http
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
     $client = [Net.Http.HttpClient]::new($handler)
+    $deadline = [Threading.CancellationTokenSource]::new(300000)
     try {
+        $client.Timeout = [TimeSpan]::FromSeconds(300)
         $client.MaxResponseContentBufferSize = 128MB
         for ($n=0; $n -le 5; $n++) {
             if ($Uri.Scheme -ne 'https' -or $Uri.UserInfo) { throw 'Only HTTPS downloads are supported.' }
-            $response = $client.GetAsync($Uri).GetAwaiter().GetResult()
+            $response = $client.GetAsync($Uri, $deadline.Token).GetAwaiter().GetResult()
             try {
                 if ([int]$response.StatusCode -in 301,302,303,307,308) {
-                    $Uri = [Uri]::new($Uri, $response.Headers.Location)
+                    $Uri = Resolve-Redirect $Uri $response.Headers.Location
                     continue
                 }
                 [void]$response.EnsureSuccessStatusCode()
@@ -61,7 +96,7 @@ function Save-HttpsArchive([Uri] $Uri, [string] $Destination) {
             } finally { $response.Dispose() }
         }
         throw 'Too many redirects.'
-    } finally { $client.Dispose() }
+    } finally { $client.Dispose(); $deadline.Dispose() }
 }
 
 function Get-VerifiedZip([string] $Destination) {
@@ -75,10 +110,18 @@ function Get-VerifiedZip([string] $Destination) {
         $script:FailureCode = 'download_failed'
         Save-HttpsArchive $Package $Destination
     } else {
-        if ($Package -notmatch '\.zip$' -or $Package -match '^[a-z]+://|^[\\/]{2}') { throw 'Expected local ZIP or HTTPS URL.' }
+        if ($Package -match '^[a-z][a-z0-9+.-]*://|^[\\/]{2}') {
+            $script:FailureCode = 'https_required'
+            throw 'Remote packages require HTTPS.'
+        }
+        $script:FailureCode = 'invalid_arguments'
+        if ($Package -notmatch '\.zip\z') { throw 'Expected local ZIP or HTTPS URL.' }
         $source = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Package)
         Assert-PlainPath $source
+        $script:FailureCode = 'package_missing'
+        if (-not [IO.File]::Exists($source)) { throw 'Local ZIP not found.' }
         if (-not $expected) {
+            $script:FailureCode = 'checksum_required'
             $sums = [IO.Path]::Combine([IO.Path]::GetDirectoryName($source), 'SHA256SUMS')
             Assert-PlainPath $sums
             $pattern = '^([a-fA-F0-9]{64}) [ *]' + [regex]::Escape([IO.Path]::GetFileName($source)) + '$'
@@ -86,7 +129,14 @@ function Get-VerifiedZip([string] $Destination) {
             if ($entries.Count -ne 1) { throw 'Expected exactly one SHA256SUMS record for this ZIP.' }
             $expected = $entries[0].Substring(0,64)
         }
-        [IO.File]::Copy($source, $Destination)
+        $script:FailureCode = 'invalid_archive'
+        # Copy only bytes, never inherit or change the original file's read-only flag.
+        $stream = [IO.File]::OpenRead($source)
+        try {
+            if ($stream.Length -gt 128MB) { throw 'ZIP exceeds 128 MiB.' }
+            $copy = [IO.File]::Open($Destination,'CreateNew','Write','None')
+            try { $stream.CopyTo($copy) } finally { $copy.Dispose() }
+        } finally { $stream.Dispose() }
     }
     $script:FailureCode = 'checksum_mismatch'
     $actual = Get-Sha $Destination
@@ -101,20 +151,38 @@ function Expand-Toolbox([string] $Archive, [string] $Destination) {
         if ($zip.Entries.Count -gt 4096) { throw 'Too many ZIP entries.' }
         $seen = @{}
         $total = 0L
+        $buffer = [byte[]]::new(65536)
         foreach ($entry in $zip.Entries) {
             $name = $entry.FullName
-            $total += $entry.Length
             $type = ($entry.ExternalAttributes -shr 16) -band 0xf000
-            if ($total -gt 512MB -or $name -cnotmatch '^dst-toolbox/' -or $seen.ContainsKey($name) -or
+            if ($entry.Length -gt (512MB - $total) -or $name -cnotmatch '^dst-toolbox/' -or $seen.ContainsKey($name) -or
                 $name -match '[\\:\x00-\x1f"<>|?*]|//|[. ](/|$)|/(CON|AUX|NUL|PRN|COM\d|LPT\d)([./]|$)' -or
                 ($entry.ExternalAttributes -band 0x400) -or $type -notin 0,0x4000,0x8000) {
                 throw 'Invalid or oversized ZIP entry.'
             }
             $seen[$name]=$true
-            if ($name.EndsWith('/')) { continue }
+            if ($name.EndsWith('/')) {
+                if ($entry.Length -or $type -eq 0x8000) { throw 'Invalid ZIP directory.' }
+                continue
+            }
+            if ($type -eq 0x4000) { throw 'Invalid ZIP file.' }
             $target = [IO.Path]::Combine($Destination, $name.Substring('dst-toolbox/'.Length))
+            Assert-PlainPath $target
             [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $false)
+            $source = $entry.Open()
+            try {
+                $output = [IO.File]::Open($target, 'CreateNew', 'Write', 'None')
+                try {
+                    $size = 0L
+                    while (($count = $source.Read($buffer,0,$buffer.Length)) -gt 0) {
+                        $size += $count
+                        if ($size -gt $entry.Length) { throw 'ZIP member too large.' }
+                        $output.Write($buffer,0,$count)
+                    }
+                    if ($size -ne $entry.Length) { throw 'ZIP member length mismatch.' }
+                    $total += $size
+                } finally { $output.Dispose() }
+            } finally { $source.Dispose() }
         }
     } finally { $zip.Dispose() }
 }
@@ -132,7 +200,8 @@ function Test-ToolboxTree($Dir, $Receipt) {
         throw 'Installed manifest differs from receipt.'
     }
     $m = Read-JsonFile $manifest
-    if ($m.platform -cne 'windows-x64' -or $m.channel -notin 'local-preview','release' -or
+    if ($m.files -isnot [pscustomobject] -or $m.links -isnot [pscustomobject] -or
+        $m.platform -cne 'windows-x64' -or $m.channel -cnotin 'local-preview','release' -or
         $m.cli_version -notmatch '^(?:0|[1-9][0-9]{0,7})(?:\.(?:0|[1-9][0-9]{0,7})){2}\z' -or $m.components -cne 'licenses/components.json' -or
         @($m.links.PSObject.Properties).Count -or ($Receipt -and $m.cli_version -cne $Receipt.version)) {
         throw 'Unexpected package platform, version or format.'
@@ -141,6 +210,8 @@ function Test-ToolboxTree($Dir, $Receipt) {
     # Reconstruct the inventory from disk. Never use a manifest key as a deletion path.
     $names = @{}
     $dirs = @{}
+    $executables = @('dst-toolbox.exe','backend/ktech.exe','backend/krane.exe',
+                     'backend/klei-scml-stage.exe','backend/fullmoon-dst.exe')
     $queue = [Collections.Generic.Queue[string]]::new()
     $queue.Enqueue($Dir)
     while ($queue.Count) {
@@ -153,13 +224,18 @@ function Test-ToolboxTree($Dir, $Receipt) {
                 $dirs[$key]=$true
                 $queue.Enqueue($file)
             } elseif ($key -cne 'manifest.json') {
-                if ($key -match '(^|/)(vcruntime|msvcp|vc_?redist).*\.(dll|exe|msi)$') { throw 'Unexpected bundled VC component.' }
+                # Mirror the Windows package inventory rules in bundle.py.
+                if ($key -match '\.(msi|msm|cab|msu)\z' -or
+                    ($key -match '\.exe\z' -and $key -cnotin $executables) -or
+                    ($key -match '\.(dll|pyd)\z' -and $key -cnotmatch '^_internal/') -or
+                    $key -match '(^|/)(vcruntime|msvcp|concrt|vc_?redist).*\.dll\z') {
+                    throw "Unexpected Windows runtime payload: $key"
+                }
                 $names[$key]=Get-Sha $file
             }
         }
     }
-    foreach ($key in @('dst-toolbox.exe','check-vc.ps1','licenses/components.json','backend/ktech.exe',
-                       'backend/krane.exe','backend/klei-scml-stage.exe','backend/fullmoon-dst.exe')) {
+    foreach ($key in ($executables + @('check-vc.ps1','licenses/components.json','_internal/python313.dll'))) {
         if (-not $names.ContainsKey($key)) { throw "Missing required file: $key" }
     }
     foreach ($item in $m.files.PSObject.Properties) {
@@ -175,7 +251,9 @@ function Test-ToolboxTree($Dir, $Receipt) {
     }
     if ($names.Count -or $dirs.Count) { throw 'Unrecognized files or folders. Preserve them outside the managed installation first.' }
     $vc = (Read-JsonFile ([IO.Path]::Combine($Dir, $m.components))).runtime.external.MSVC
-    if ($vc.architecture -ne 'x64' -or $vc.probe -cne 'check-vc.ps1') { throw 'Expected external x64 VC runtime.' }
+    if ($vc.architecture -ne 'x64' -or $vc.probe -cne 'check-vc.ps1' -or
+        $vc.dlls -isnot [array] -or ($vc.dlls -join ',') -ine 'vcruntime140.dll,vcruntime140_1.dll' -or
+        $vc.minimum -notmatch '^14\.\d+\.\d+\.\d+\z') { throw 'Expected external x64 VC runtime.' }
     return [pscustomobject]@{version=$m.cli_version; manifest=$digest}
 }
 
@@ -183,6 +261,8 @@ function Invoke-CheckedProcess($File, $Arguments, $Work, [switch] $VcProbe) {
     $start = [Diagnostics.ProcessStartInfo]::new($File, $Arguments)
     $start.WorkingDirectory = $Work
     $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.StandardOutputEncoding = [Text.Encoding]::UTF8
@@ -196,9 +276,19 @@ function Invoke-CheckedProcess($File, $Arguments, $Work, [switch] $VcProbe) {
     $start.EnvironmentVariables['PATH'] = [Environment]::SystemDirectory
     $proc = [Diagnostics.Process]::Start($start)
     try {
+        $proc.StandardInput.Close()
         $stdout = $proc.StandardOutput.ReadToEndAsync()
         $stderr = $proc.StandardError.ReadToEndAsync()
-        if (-not $proc.WaitForExit(180000)) { $proc.Kill(); throw 'Preflight timeout.' }
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        if (-not $proc.WaitForExit(180000)) {
+            if ($PSVersionTable.PSVersion.Major -ge 7) { $proc.Kill($true) } else { $proc.Kill() }
+            throw 'Preflight timeout.'
+        }
+        # A surviving child may still hold stdout or stderr open.
+        $left = [Math]::Max(0, 180000 - [int]$timer.ElapsedMilliseconds)
+        if (-not [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout,$stderr), $left)) {
+            throw 'Preflight output timeout.'
+        }
         if ($stderr.Result -or -not $stdout.Result) { throw "Preflight failed: $File" }
         if ($stdout.Result -notmatch '^[^\r\n]+\r?\n?\z') { throw 'Expected one JSON report.' }
         $report = $stdout.Result | ConvertFrom-Json
@@ -258,18 +348,72 @@ function Test-Probes($Dir, $Version, $Work) {
 # Preserve unrelated raw entries, expansion tokens and the user's registry value type.
 function Get-UserPath {
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+    if ($null -eq $key) { return $null }
     try { return $key.GetValue('Path', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
     finally { $key.Dispose() }
 }
 
 function Set-UserPath($Before, $After) {
-    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
     try {
-        if ((Get-UserPath) -cne $Before) { throw 'User PATH changed during installation.' }
+        if (-not [object]::Equals((Get-UserPath), $Before)) { throw 'User PATH changed during installation.' }
         if ($null -eq $After) { $key.DeleteValue('Path'); return }
         $kind = if ($null -eq $Before) { [Microsoft.Win32.RegistryValueKind]::ExpandString } else { $key.GetValueKind('Path') }
         $key.SetValue('Path',$After,$kind)
     } finally { $key.Dispose() }
+}
+
+function Send-PathChanged {
+    if (-not ('DstInstall.Notify' -as [type])) {
+        Add-Type -Namespace DstInstall -Name Notify -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, UIntPtr wParam, string lParam,
+    uint flags, uint timeout, out UIntPtr result);
+'@
+    }
+    # WM_SETTINGCHANGE: tell the desktop to refresh its environment.
+    $result = [UIntPtr]::Zero
+    $sent = [DstInstall.Notify]::SendMessageTimeout([IntPtr]65535,26,[UIntPtr]::Zero,'Environment',2,2000,[ref]$result)
+    if ($sent -eq [IntPtr]::Zero) { throw 'Environment notification failed.' }
+}
+
+function Find-PathEntry($Entries, $Current) {
+    for ($i=0; $i -lt $Entries.Count; $i++) {
+        $path = [Environment]::ExpandEnvironmentVariables($Entries[$i].Trim().Trim('"')).TrimEnd([char[]]'\/')
+        if ($path -ieq $Current) { return $i }
+    }
+    return -1
+}
+
+# Installation can deduplicate expanded PATH entries. Removal must leave user
+# aliases untouched and prefer the literal string added during installation.
+function Find-OwnedEntry($Entries, $Current) {
+    $match = -1
+    for ($i=0; $i -lt $Entries.Count; $i++) {
+        if ($Entries[$i] -ceq $Current) { return $i }
+        if ($Entries[$i] -ieq $Current) { $match = $i }
+    }
+    return $match
+}
+
+function Remove-Stage($Directory) {
+    # Never clean an earlier run, follow links or clear read-only flags.
+    Assert-PlainPath $Directory
+    $queue = [Collections.Generic.Queue[string]]::new()
+    $queue.Enqueue($Directory)
+    while ($queue.Count) {
+        $folder = $queue.Dequeue()
+        foreach ($path in [IO.Directory]::EnumerateFileSystemEntries($folder)) {
+            if ($folder -eq $Directory -and [IO.Path]::GetFileName($path) -notin
+                'smoke','new','package.zip','old-current','old-backup','old-state','new-state') {
+                throw 'Unrecognized staging entry.'
+            }
+            $attr = [IO.File]::GetAttributes($path)
+            if ($attr -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked staging entry.' }
+            if ($attr -band [IO.FileAttributes]::Directory) { $queue.Enqueue($path) }
+        }
+    }
+    [IO.Directory]::Delete($Directory,$true)
 }
 
 function Move-Tracked($From, $To, $Undo) {
@@ -278,41 +422,111 @@ function Move-Tracked($From, $To, $Undo) {
     if ($null -ne $Undo) { $Undo.Push(@($To,$From)) }
 }
 
+function Open-InstallLock($Path, [ref]$Legacy) {
+    Assert-PlainPath $Path
+    # Uninstall may dispose of a legacy zero-byte lock only by the same
+    # exclusive handle used for validation. Never delete a path after closing.
+    if ($Action -eq 'uninstall' -and [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT -and
+        [IO.File]::Exists($Path)) {
+        try {
+            if (-not ('DstInstall.LegacyLock' -as [type])) {
+                Add-Type -Namespace DstInstall -Name LegacyLock -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share,
+    IntPtr security, uint mode, uint flags, IntPtr template);
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+private static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+    int infoClass, ref byte deleteFile, uint size);
+public static Microsoft.Win32.SafeHandles.SafeFileHandle Open(string path) {
+    // GENERIC_READ | DELETE, share none, OPEN_EXISTING, OPEN_REPARSE_POINT.
+    return CreateFile(path, 0x80010000u, 0, IntPtr.Zero, 3, 0x00200000u, IntPtr.Zero);
+}
+public static bool MarkDelete(Microsoft.Win32.SafeHandles.SafeFileHandle file) {
+    byte flag = 1;
+    return SetFileInformationByHandle(file, 4, ref flag, 1); // FileDispositionInfo
+}
+'@
+            }
+            $handle = [DstInstall.LegacyLock]::Open($Path)
+            if (-not $handle.IsInvalid) {
+                try { $stream = [IO.FileStream]::new($handle,[IO.FileAccess]::Read) }
+                catch { $handle.Dispose(); throw }
+                $Legacy.Value = 'native'
+                return $stream
+            }
+            $handle.Dispose()
+        } catch { } # If native access is unavailable, leave the legacy file alone.
+    }
+    try {
+        $share = if ($Action -eq 'status') { 'Read' } else { 'None' }
+        $stream = [IO.File]::Open($Path, 'Open', 'Read', $share)
+        $Legacy.Value = 'retain'
+        return $stream
+    } catch [IO.FileNotFoundException] {
+        # Includes the previous owner's DeleteOnClose between lookup and open.
+        if ($Action -ne 'status') {
+            return [IO.FileStream]::new($Path, 'CreateNew', 'ReadWrite', 'None', 4096, [IO.FileOptions]::DeleteOnClose)
+        }
+    }
+}
+
 function Invoke-DstInstall {
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $script:FailureCode = 'invalid_arguments'
+    $script:Recovery = $null
+    $script:Cleanup = $null
+    Assert-Arguments
     $base = Get-InstallRoot
     $current = [IO.Path]::Combine($base,'current')
     $previous = [IO.Path]::Combine($base,'previous')
     $state = [IO.Path]::Combine($base,'install.json')
     $report = [ordered]@{passed=$true; code='ok'; action=$Action; root=$base; changed=$false}
-    if ($Action -in 'install','update') {
-        if (-not $Package) { throw 'Specify -Package with an explicit ZIP.' }
-    } elseif ($Package -or $Sha256) { throw 'This action does not accept a ZIP or checksum.' }
     if (-not [IO.Directory]::Exists($base)) {
         if ($Action -eq 'uninstall') { return $report }
         $script:FailureCode = 'not_installed'
         if ($Action -ne 'install') { throw 'No managed installation.' }
+        $script:FailureCode = 'root_unavailable'
         [void][IO.Directory]::CreateDirectory($base)
     }
     $lock = [IO.Path]::Combine($base,'.install.lock')
     $work = [IO.Path]::Combine($base,'.stage-'+[guid]::NewGuid().ToString('N'))
     $undo = [Collections.Stack]::new()
     $script:FailureCode = 'install_busy'
-    $guard = $null
-    if ($Action -eq 'status') {
-        if (Test-Path -LiteralPath $lock) { throw 'Another install is in progress.' }
-    } else {
-        $guard = [IO.File]::Open($lock, 'CreateNew', 'Write', 'None')
-    }
+    $legacy = $null
+    $uninstalled = $false
+    $created = $false
+    $published = $false
+    $pending = [IO.Path]::Combine($work,'pending.json')
+    $pathWritten = $false
+    $guard = Open-InstallLock $lock ([ref]$legacy)
     try {
         $script:FailureCode = 'unmanaged_root'
+        if ($legacy) { Assert-PlainPath $lock }
+        if ($guard -and $guard.Length) { throw 'Unrecognized lock file.' }
+        $installed = [IO.File]::Exists($state)
+        $unmanaged = $false
+        foreach ($path in [IO.Directory]::EnumerateFileSystemEntries($base)) {
+            if ($path -eq $lock) { continue }
+            if ([IO.Path]::GetFileName($path) -cmatch '^\.stage-[0-9a-f]{32}$' -and [IO.Directory]::Exists($path)) {
+                Assert-PlainPath $path
+                if ([IO.File]::Exists("$path/pending.json")) {
+                    $script:FailureCode = 'recovery_required'
+                    $script:Recovery = $path
+                    throw "Interrupted switch. Inspect the installation and recovery directory: $path"
+                }
+                continue
+            }
+            $unmanaged = $true
+        }
+        if ($unmanaged -and -not $installed) { throw 'Refusing nonempty unmanaged root.' }
         foreach ($file in $current,$previous,$state) { Assert-PlainPath $file }
         $old = $null
         $backup = $null
         $pathAdded = $false
-        if ([IO.File]::Exists($state)) {
+        $pathWasEmpty = $false
+        $pathHadSeparator = $false
+        if ($installed) {
             $receiptDigest = Get-Sha $state
             $record = Read-JsonFile $state
             if ($record.owner -cne 'dst-toolbox/windows-x64/v1' -or $record.root -ine $base -or
@@ -321,6 +535,8 @@ function Invoke-DstInstall {
             $old = $record.current
             $backup = $record.previous
             $pathAdded = $record.pathAdded
+            $pathWasEmpty = $record.PSObject.Properties['pathWasEmpty'] -and $record.pathWasEmpty
+            $pathHadSeparator = $record.PSObject.Properties['pathHadSeparator'] -and $record.pathHadSeparator
             $null = Test-ToolboxTree $current $old
             if ($backup) { $null = Test-ToolboxTree $previous $backup }
             elseif (Test-Path -LiteralPath $previous) { throw 'Unmanaged previous directory.' }
@@ -328,15 +544,14 @@ function Invoke-DstInstall {
             $report.sha256 = $old.sha256
             $report.previous = if ($backup) { $backup.version }
         } else {
-            if (@([IO.Directory]::GetFileSystemEntries($base) | Where-Object { $_ -ne $lock }).Count) {
-                throw 'Refusing nonempty unmanaged root.'
-            }
-            if ($Action -eq 'uninstall') { return $report }
+            if ($Action -eq 'uninstall') { $uninstalled = $true; return $report }
             $script:FailureCode = 'not_installed'
             if ($Action -ne 'install') { throw 'No managed installation.' }
         }
         if ($Action -eq 'status') { return $report }
+        $script:FailureCode = 'root_unavailable'
         [void][IO.Directory]::CreateDirectory($work)
+        $created = $true
         $incoming = [IO.Path]::Combine($work,'new')
         if ($Action -eq 'rollback') {
             $script:FailureCode = 'no_previous'
@@ -372,23 +587,29 @@ function Invoke-DstInstall {
         } elseif (-not $old -or $Action -eq 'uninstall') {
             # An update or rollback must preserve the initial opt-out from PATH.
             $before = Get-UserPath
-            $entries = if ($null -ne $before) { $before.Split(';') }
+            $entries = "$before".Split(';')
             if ($Action -eq 'uninstall') {
-                if ($pathAdded -and $entries -ccontains $current) {
+                $index = Find-OwnedEntry $entries ([IO.Path]::Combine($record.root, 'current'))
+                if ($pathAdded -and $index -ge 0) {
                     $items = [Collections.Generic.List[string]]::new()
-                    $items.AddRange([string[]]@($entries))
-                    $items.RemoveAt($items.IndexOf($current))
-                    $after = if ($items.Count) { $items -join ';' }
+                    $items.AddRange($entries)
+                    $items.RemoveAt($index)
+                    $after = if ($items.Count -or $pathWasEmpty) { $items -join ';' }
+                    if ($pathHadSeparator -and $index -gt 0 -and $index -eq $items.Count) { $after += ';' }
                     $changePath = $true
                 }
-            } elseif (-not (@($entries | Where-Object { [Environment]::ExpandEnvironmentVariables([string]$_).TrimEnd('\') -ieq $current }).Count)) {
-                $after = if ($before) { $before+';'+$current } else { $current }
+            } elseif ((Find-PathEntry $entries $current) -lt 0) {
+                $pathWasEmpty = $null -ne $before -and $before.Length -eq 0
+                $pathHadSeparator = $before -and $before.EndsWith(';')
+                $after = if ($before -and -not $pathHadSeparator) { "$before;$current" } else { "$before$current" }
                 $pathAdded = $true
                 $changePath = $true
             }
         }
 
         # All moves stay on one volume. Leave a recovery directory if rollback itself fails.
+        $journal = @{action=$Action; root=$base; pathChange=$changePath}
+        [IO.File]::WriteAllText($pending, ($journal | ConvertTo-Json -Compress))
         if ($backup) { Move-Tracked $previous "$work/old-backup" $undo }
         if ($Action -eq 'uninstall') {
             Move-Tracked $current "$work/old-current" $undo
@@ -398,7 +619,9 @@ function Invoke-DstInstall {
             if ($Action -eq 'rollback') { $incoming = "$work/old-backup" }
             if ($old) { Move-Tracked $current $previous $undo }
             Move-Tracked $incoming $current $undo
-            $newState = [ordered]@{owner='dst-toolbox/windows-x64/v1'; root=$base; current=$next; previous=$old; pathAdded=$pathAdded}
+            $published = $Action -ne 'rollback'
+            $newState = [ordered]@{owner='dst-toolbox/windows-x64/v1'; root=$base; current=$next; previous=$old
+                                  pathAdded=$pathAdded; pathWasEmpty=$pathWasEmpty; pathHadSeparator=$pathHadSeparator}
             [IO.File]::WriteAllText("$work/new-state", ($newState | ConvertTo-Json -Depth 5 -Compress))
             if ($old) { Move-Tracked $state "$work/old-state" $undo }
             Move-Tracked "$work/new-state" $state $undo
@@ -420,40 +643,77 @@ function Invoke-DstInstall {
             }
         }
         $script:FailureCode = 'activation_failed'
-        if ($changePath) { Set-UserPath $before $after }
+        if ($changePath) { Set-UserPath $before $after; $pathWritten = $true }
+        [IO.File]::Delete($pending)
         $report.changed = $true
+        $uninstalled = $Action -eq 'uninstall'
         $undo.Clear()
+        if ($changePath) {
+            try { Send-PathChanged }
+            catch { $report.warnings = @('path_notification_failed') }
+        }
         return $report
     } catch {
         $failure = $_
-        while ($undo.Count) {
-            $move = $undo.Peek()
-            Move-Tracked $move[0] $move[1] $null
-            [void]$undo.Pop()
+        try {
+            if ($pathWritten) { Set-UserPath $after $before }
+            while ($undo.Count) {
+                $move = $undo.Peek()
+                Move-Tracked $move[0] $move[1] $null
+                [void]$undo.Pop()
+            }
+            if ($created -and [IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }
+        } catch {
+            $script:FailureCode = 'restore_failed'
+            $script:Recovery = $work
+            throw "$($failure.Exception.Message) Restore failed: $($_.Exception.Message) Recovery directory: $work"
+        }
+        # A user may have saved a file in current before activation failed.
+        if ($published) {
+            try { $null = Test-ToolboxTree $incoming $next }
+            catch { $script:Recovery = $work }
         }
         throw $failure
     } finally {
         try {
-            if (-not $undo.Count -and [IO.Directory]::Exists($work)) { [IO.Directory]::Delete($work,$true) }
-        } finally {
-            if ($guard) {
-                $guard.Dispose()
-                [IO.File]::Delete($lock)
+            if ($created -and -not $script:Recovery -and -not $undo.Count) {
+                for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    try { Remove-Stage $work; break }
+                    catch {
+                        if ($attempt -lt 3) { Start-Sleep -Milliseconds 100; continue }
+                        $report['warnings'] += @('cleanup_pending')
+                        $report.cleanup = $work
+                        $script:Cleanup = $work
+                    }
+                }
             }
+            if ($legacy -and $uninstalled) {
+                # FileDispositionInfo applies to the open object, never a replacement.
+                try {
+                    $removed = $legacy -eq 'native' -and $guard.Length -eq 0 -and
+                        [DstInstall.LegacyLock]::MarkDelete($guard.SafeFileHandle)
+                } catch { $removed = $false }
+                if (-not $removed) { $report['warnings'] += @('lock_retained') }
+            }
+        } finally {
+            if ($guard) { $guard.Dispose() }
         }
     }
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
     try {
+        if (-not $Root -and $env:LOCALAPPDATA) { $Root = [IO.Path]::Combine($env:LOCALAPPDATA, 'dst-toolbox') }
+        Assert-Arguments
         if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or -not [Environment]::Is64BitProcess) {
             $script:FailureCode = 'unsupported_platform'
             throw 'Use 64-bit Windows PowerShell on Windows x64.'
         }
-        Invoke-DstInstall | ConvertTo-Json -Depth 6 -Compress
+        $result = Invoke-DstInstall
+        ConvertTo-AsciiJson $result
         exit 0
     } catch {
-        [ordered]@{passed=$false; code=$script:FailureCode; action=$Action; root=$Root; error=$_.Exception.Message} | ConvertTo-Json -Compress
+        ConvertTo-AsciiJson (Get-InstallFailure $_.Exception.Message)
         exit 2
     }
 }

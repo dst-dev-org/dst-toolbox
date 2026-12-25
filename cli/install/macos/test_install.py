@@ -1,5 +1,6 @@
 """Run with Python 3.11+ on Apple Silicon. Only touch the disposable HOME."""
 from hashlib import sha256
+import fcntl
 from io import BytesIO
 import json
 import os
@@ -59,11 +60,12 @@ class Install(unittest.TestCase):
         self.digest = sha256(self.package.read_bytes()).hexdigest()
         (self.base / "SHA256SUMS").write_text(f"{self.digest}  {self.package.name}\n")
 
-    def call(self, action, *args, error=None):
+    def call(self, action, *args, error=None, **overrides):
         cmd = ["/bin/bash", str(HERE / "install.sh"), action]
         if action in ("install", "update") and "--package" not in args:
             cmd.extend(["--package", str(self.package)])
         env = dict(HOME=str(self.home), SHELL="/bin/zsh", PATH="/usr/bin:/bin", TMPDIR=str(self.base))
+        env.update(overrides)
         result = subprocess.run(cmd + list(args), env=env, cwd=self.base, timeout=60,
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 2 if error else 0, (result.stdout, result.stderr))
@@ -104,6 +106,148 @@ class Install(unittest.TestCase):
         self.call("rollback", error="no_previous")
         self.call("uninstall")
         self.assertFalse(self.profile.exists())
+
+    def test_shell_and_encoding(self):
+        self.fixture()
+        sums = self.base / "SHA256SUMS"
+        sums.write_bytes(b"\xef\xbb\xbf" + sums.read_bytes())
+        report = self.call("install", PERL_UNICODE="SDA", PERLIO=":utf8",
+                           HOME=str(self.home)+"/", SHELL="/bin/bash")
+        self.assertEqual(report["root"], str(self.root))
+        self.assertTrue((self.home / ".bash_profile").is_file())
+        self.call("uninstall", "--root", str(self.root)+"/", PERL_UNICODE="A")
+        self.assertFalse((self.home / ".bash_profile").exists())
+        self.call("status", error="invalid_path", HOME="")
+        self.assertIn("path_not_registered", self.call("install", SHELL="/bin/fish")["warnings"])
+        self.assertFalse(self.profile.exists())
+        self.call("uninstall")
+
+    def test_profile_roundtrip(self):
+        self.fixture()
+        for data in (b"# no final newline", b"# windows\r\n", b"# mac\n"):
+            self.profile.write_bytes(data)
+            self.call("install")
+            self.call("uninstall")
+            self.assertEqual(self.profile.read_bytes(), data)
+        self.profile.chmod(0o444)
+        self.call("install", "--package", str(self.base / "absent"), error="profile_read_only")
+
+    def test_profile_missing_last_newline(self):
+        self.fixture()
+        self.profile.write_bytes(b"# keep")
+        self.call("install")
+        self.profile.write_bytes(self.profile.read_bytes().removesuffix(b"\n"))
+        self.call("uninstall")
+        self.assertEqual(self.profile.read_bytes(), b"# keep")
+
+    def test_regular_file_root_is_unmanaged(self):
+        path = self.base / "user file"
+        path.write_bytes(b"keep")
+        for action in ("status", "uninstall", "install"):
+            self.call(action, "--root", str(path), error="unmanaged_root")
+            self.assertEqual(path.read_bytes(), b"keep")
+
+    def test_lock_and_untracked_metadata(self):
+        self.fixture()
+        self.call("install")
+        fd = os.open(self.root.parent, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.call("uninstall", error="install_busy")
+        finally:
+            os.close(fd)
+        note = self.root / ".DS_Store"
+        note.write_bytes(b"user")
+        result = self.call("uninstall", error="unmanaged_root")
+        self.assertIn(".DS_Store", result["detail"])
+        self.assertEqual(note.read_bytes(), b"user")
+
+    def test_third_version_and_repeated_rollback(self):
+        for v in ("0.6.0", "0.7.0", "0.8.0"):
+            self.fixture(v)
+            self.call("update" if self.root.exists() else "install")
+        self.assertEqual(len(list((self.root / "releases").iterdir())), 2)
+        for expected in ("0.7.0", "0.8.0"):
+            self.assertEqual(self.call("rollback")["version"], expected)
+        self.call("uninstall")
+
+    def instrument_update(self, point, effect, expected):
+        # Inject failures only in a disposable copy, never in the real installer.
+        script = (HERE / "install.sh").read_text()
+        self.assertEqual(script.count(point), 1)
+        interrupted = self.base / "interrupt.sh"
+        interrupted.write_text(script.replace(point, point + "\n        " + effect))
+        proc = subprocess.run(["/bin/bash", interrupted, "update", "--package", self.package],
+                              env=dict(HOME=str(self.home), SHELL="/bin/zsh", TMPDIR=str(self.base)),
+                              capture_output=True, timeout=30)
+        self.assertEqual(proc.returncode, expected, proc.stderr)
+        return proc.stdout
+
+    def interrupted_update(self, point):
+        self.instrument_update(point, "require POSIX; POSIX::_exit(77);", 77)
+
+    def test_new_files_on_both_sides_of_failed_upgrade(self):
+        self.fixture()
+        self.call("install")
+        first = (self.root / "current").resolve()
+        self.fixture("0.7.0")
+        self.call("update")
+        active = (self.root / "current").resolve()
+        self.fixture("0.8.0")
+        out = self.instrument_update('my $moved = rename $old_dir, "$work/retired";',
+                                     'write_file("$work/retired/user.txt", "one");\n'
+                                     'write_file("$root/current/late.txt", "two");', 2)
+        report = json.loads(out)
+        self.assertEqual((self.root / "current").resolve(), active)
+        self.assertEqual((first / "user.txt").read_text(), "one")
+        self.assertEqual(report["code"], "modified_install")
+        saved = Path(report["recovery"])
+        self.assertTrue(saved.is_relative_to(self.base))
+        self.assertEqual([p.read_text() for p in saved.rglob("late.txt")], ["two"])
+
+    def test_interrupted_update(self):
+        for point, version, previous in (
+            ("# The candidate may already have been visible to another caller. Never", "0.7.0", "0.6.0"),
+            ("if ($fresh && $previous) {", "0.8.0", "0.7.0"),
+            ('my $moved = rename $old_dir, "$work/retired";', "0.8.0", "0.7.0"),
+        ):
+            with self.subTest(point=point):
+                self.fixture()
+                self.call("install")
+                self.fixture("0.7.0")
+                self.call("update")
+                self.fixture("0.8.0")
+                self.interrupted_update(point)
+                state = self.call("status")
+                self.assertEqual((state["version"], state["previous"]), (version, previous))
+                self.assertIn("interrupted_update", state["warnings"])
+                self.assertEqual(self.call("rollback")["version"], previous)
+                self.assertEqual(len(list((self.root / "releases").iterdir())), 2)
+                self.call("uninstall")
+
+    def test_failed_candidate_move_cancels_intent(self):
+        self.fixture()
+        self.call("install")
+        self.fixture("0.7.0")
+        out = self.instrument_update('begin_switch($work, $active, $previous, $pin, $candidate);',
+                                     '$candidate = "$work/missing";', 2)
+        self.assertEqual(json.loads(out)["code"], "write_failed")
+        self.assertFalse((self.root / ".switch.json").exists())
+        self.assertEqual(self.call("status")["version"], "0.6.0")
+        self.call("uninstall")
+
+    def test_recovery_preserves_changes(self):
+        self.fixture()
+        self.call("install")
+        first = (self.root / "current").resolve()
+        self.fixture("0.7.0")
+        self.call("update")
+        self.fixture("0.8.0")
+        self.interrupted_update("if ($fresh && $previous) {")
+        note = first / "notes.txt"
+        note.write_text("keep")
+        self.call("rollback", error="modified_install")
+        self.assertEqual(note.read_text(), "keep")
 
     def test_wrong_digest_or_unsafe_archive(self):
         self.fixture()

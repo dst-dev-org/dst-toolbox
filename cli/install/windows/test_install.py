@@ -11,6 +11,8 @@ import unittest
 from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
+SHELL = os.environ.get("DST_INSTALL_SHELL", "pwsh")
+NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Exercise real staging, validation and activation with only the Windows
 # subprocess and registry boundaries mocked, including on macOS pwsh.
@@ -52,36 +54,60 @@ function Get-UserPath {
     if ($env:SCENARIO -eq 'uninstall_write') {
         [IO.File]::WriteAllText("$env:TEST_ROOT/current/user.txt", "mine")
     }
-    return [IO.File]::ReadAllText($env:PATH_FIXTURE)
+    if ([IO.File]::Exists($env:PATH_FIXTURE)) { return [IO.File]::ReadAllText($env:PATH_FIXTURE) }
 }
 function Set-UserPath($Before, $After) {
+    if ($env:SCENARIO -eq 'late_note') {
+        [IO.File]::WriteAllText("$env:TEST_ROOT/current/late-note","keep")
+        throw 'Late activation failure'
+    }
+    if ($env:SCENARIO -eq 'restore') {
+        [IO.File]::WriteAllText("$work/new-state","conflict")
+        throw 'Original activation failure'
+    }
     if ($NoPath -or $env:SCENARIO -eq 'activation') { throw 'PATH write failed' }
-    [IO.File]::WriteAllText($env:PATH_FIXTURE,$After)
+    if ($null -eq $After) { [IO.File]::Delete($env:PATH_FIXTURE) }
+    else { [IO.File]::WriteAllText($env:PATH_FIXTURE,$After) }
+}
+function Send-PathChanged {
+    if ($NoPath) { throw 'Unexpected PATH broadcast' }
+    if ($env:SCENARIO -eq 'cleanup') { throw 'broadcast failed' }
+    [IO.File]::AppendAllText("$env:PATH_FIXTURE.events","!")
+}
+if ($env:SCENARIO -eq 'cleanup') {
+    function Remove-Stage($Directory) {
+        [IO.File]::AppendAllText("$env:TEST_ROOT/attempts","!")
+        throw [IO.IOException]::new('busy')
+    }
 }
 if ($env:PATH_FIXTURE) { $NoPath=$false }
 try {
-    Invoke-DstInstall | ConvertTo-Json -Depth 6 -Compress
+    $result = Invoke-DstInstall
+    ConvertTo-AsciiJson $result
 } catch {
-    [ordered]@{code=$script:FailureCode; message=$_.Exception.Message} | ConvertTo-Json -Compress
+    ConvertTo-AsciiJson (Get-InstallFailure $_.Exception.Message)
     exit 2
 }
 """
 
 
-@unittest.skipUnless(shutil.which("pwsh"), "pwsh required for installer simulations")
+@unittest.skipUnless(shutil.which(SHELL), f"{SHELL} required for installer simulations")
 class Installer(unittest.TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.root = self.base / "Test root, [中文]"
         self.zip = self.base / "test.zip"
 
-    def archive(self, version, tag="fixture", extra=None):
+    def archive(self, version, tag="fixture", extra=None, dlls=None, payload=None):
         files = {"dst-toolbox.exe": version, "check-vc.ps1": "exit 0", "README.md": tag,
+                 "_internal/python313.dll": "python",
                  "licenses/components.json": json.dumps({"runtime": {"external": {"MSVC": {
-                     "probe": "check-vc.ps1", "architecture": "x64",
-                     "dlls": ["vcruntime140.dll", "vcruntime140_1.dll"]}}}})}
+                     "probe": "check-vc.ps1", "architecture": "x64", "minimum": "14.44.35211.0",
+                     "dlls": dlls or ["vcruntime140.dll", "vcruntime140_1.dll"]}}}})}
         for tool in ("ktech", "krane", "klei-scml-stage", "fullmoon-dst"):
             files[f"backend/{tool}.exe"] = "backend"
+        if payload:
+            files[payload] = "unexpected"
         manifest = {"cli_version": version, "platform": "windows-x64", "channel": "local-preview",
                     "files": {k: hashlib.sha256(v.encode()).hexdigest() for k, v in files.items()},
                     "components": "licenses/components.json", "links": {}}
@@ -100,8 +126,10 @@ class Installer(unittest.TestCase):
                    PATH_FIXTURE=str(path_fixture),
                    PACKAGE_URI=(package or str(self.zip)) if use_package else "",
                    EXPECTED=(self.sha if sha is None else sha) if use_package else "")
-        run = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", HARNESS],
-                             cwd=HERE, env=env, capture_output=True, text=True, timeout=30)
+        run = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-Command", HARNESS],
+                             cwd=HERE, env=env, capture_output=True, encoding="utf-8", creationflags=NO_CONSOLE, timeout=30)
+        self.assertEqual(run.stderr, "")
+        self.assertTrue(run.stdout.isascii())
         if fail:
             self.assertEqual(run.returncode, 2, run.stderr + run.stdout)
             if isinstance(fail, str):
@@ -144,7 +172,7 @@ class Installer(unittest.TestCase):
         for case in ("vc_missing", "vc_outdated", "vc_architecture", "blocked"):
             code = "vc_probe_failed" if case == "blocked" else case
             result = self.call("update", fail=code, scenario=case)
-            self.assertEqual("aka.ms/" in result["message"], case in ("vc_missing", "vc_outdated"))
+            self.assertEqual("aka.ms/" in result["error"], case in ("vc_missing", "vc_outdated"))
         self.assertEqual((self.root / "current/dst-toolbox.exe").read_text(), "0.6.0")
         unknown = self.root / "current/user.txt"
         unknown.write_text("preserve")
@@ -174,7 +202,7 @@ class Installer(unittest.TestCase):
                 user.unlink()
         self.call("update", fail="modified_install", scenario="change_owner", path_fixture=path)
         self.assertEqual(json.loads(receipt.read_bytes())["owner"], "other")
-        self.assertEqual(path.read_text(), "unchanged")
+        self.assertEqual(path.read_text(encoding="utf-8"), "unchanged")
         self.assertFalse(list(self.root.glob(".stage-*")))
 
     def test_checksum_and_input_rules(self):
@@ -182,7 +210,8 @@ class Installer(unittest.TestCase):
         self.call("install", fail="checksum_mismatch", sha="0"*64)
         self.call("install", fail="checksum_required", sha="")
         self.call("install", fail="checksum_required", sha="", package="https://example.invalid/test.zip")
-        self.call("install", fail=True, package="http://example.invalid/test.zip")
+        self.call("install", fail="https_required", package="http://example.invalid/test.zip")
+        self.call("install", fail="package_missing", package=str(self.base / "missing.zip"))
         sums = self.base / "SHA256SUMS"
         line = f"{self.sha}  {self.zip.name}\n"
         sums.write_text(line * 2)
@@ -213,7 +242,7 @@ class Installer(unittest.TestCase):
         self.archive("0.7.0")
         self.call("update", path_fixture=path)
         self.call("rollback", path_fixture=path)
-        self.assertEqual(path.read_text(), value)
+        self.assertEqual(path.read_text(encoding="utf-8"), value)
         self.assertEqual(self.call("status")["version"], "0.6.0")
         self.call("uninstall")
         self.call("install", path_fixture=path)
@@ -221,14 +250,197 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.call("status")["version"], "0.7.0")
         self.call("uninstall", fail="path_registered")
         entry = value + ";" + str(self.root / "current")
-        self.assertEqual(path.read_text(), entry)
-        path.write_text(entry + ";custom")
+        self.assertEqual(path.read_text(encoding="utf-8"), entry)
+        path.write_text(entry + ";custom", encoding="utf-8")
         self.call("uninstall", path_fixture=path)
-        self.assertEqual(path.read_text(), value + ";custom")
-        path.write_text(entry)
+        self.assertEqual(path.read_text(encoding="utf-8"), value + ";custom")
+        path.write_text(entry, encoding="utf-8")
         self.call("install", path_fixture=path)
         self.call("uninstall", path_fixture=path)
-        self.assertEqual(path.read_text(), entry)
+        self.assertEqual(path.read_text(encoding="utf-8"), entry)
+
+    def test_crash_and_cleanup(self):
+        self.archive("0.6.0")
+        stale = self.root / (".stage-" + "1"*32)
+        stale.mkdir(parents=True)
+        keep = stale / "user.txt"
+        keep.write_text("preserve")
+        (self.root / ".install.lock").touch()
+        report = self.call("install", scenario="cleanup")
+        self.assertIn("cleanup_pending", report["warnings"])
+        self.assertEqual((self.root / "attempts").read_text(), "!!!")
+        self.assertFalse(self.call("install")["changed"])
+        (self.root / "attempts").unlink()
+        self.call("uninstall", scenario="cleanup")
+        (self.root / "attempts").unlink()
+        self.call("install")
+        self.assertEqual(keep.read_text(), "preserve")
+        (stale / "pending.json").write_text("{}")
+        self.assertEqual(Path(self.call("status", fail="recovery_required")["recovery"]), stale)
+
+    def test_failed_undo_reports_original_failure_and_location(self):
+        self.archive("0.6.0")
+        failure = self.call("install", scenario="restore", fail="restore_failed",
+                            path_fixture=self.base / "path")
+        self.assertIn("Original activation failure", failure["error"])
+        recovery = Path(failure["recovery"])
+        self.assertEqual((recovery / "new-state").read_text(), "conflict")
+        self.assertEqual(Path(self.call("install", fail="recovery_required")["recovery"]), recovery)
+
+    def test_uninstall_preserves_user_aliases(self):
+        self.archive("0.6.0")
+        path = self.base / "path"
+        self.call("install", path_fixture=path)
+        owned = path.read_text(encoding="utf-8")
+        alias = "%TEST_ROOT%" + os.sep + "current"
+        user = f'{alias};"{owned}";{owned.upper()}'
+        path.write_text(f"{user};{owned}", encoding="utf-8")
+        self.call("uninstall", path_fixture=path)
+        self.assertEqual(path.read_text(encoding="utf-8"), user)
+
+    def test_path_roundtrip(self):
+        self.archive("0.6.0")
+        path = self.base / "path"
+        for raw in (None, "", "C:\\Data;;C:\\Tools;"):
+            if raw is not None:
+                path.write_text(raw, encoding="utf-8")
+            self.call("install", path_fixture=path)
+            stored = path.read_text(encoding="utf-8")
+            self.assertEqual(stored, (raw or "") + str(self.root / "current"))
+            path.write_text(stored.replace("current", "CURRENT"), encoding="utf-8")
+            self.call("uninstall", path_fixture=path)
+            self.assertEqual(path.read_text(encoding="utf-8") if path.exists() else None, raw)
+        self.assertEqual((self.base / "path.events").read_text(), "!!!!!!")
+
+    def test_user_files_in_briefly_active_tree_survive_undo(self):
+        self.archive("0.6.0")
+        path = self.base / "path"
+        path.write_text("untouched")
+        result = self.call("install", fail="activation_failed", scenario="late_note", path_fixture=path)
+        self.assertTrue(result["recovery"], result)
+        self.assertEqual((Path(result["recovery"]) / "new/late-note").read_text(), "keep")
+        self.assertEqual(path.read_text(encoding="utf-8"), "untouched")
+        self.assertFalse((self.root / "current").exists())
+        self.call("install")
+
+    def test_direct_entry_utf8(self):
+        self.root = self.base / "用户 test 🐉"
+        for bad in (["-Action", "invalid"], ["-Action", "status", "-unknown"]):
+            run = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-File", "./install.ps1",
+                                  "-Root", self.root, "-NoPath", *bad], cwd=HERE, capture_output=True,
+                                 creationflags=NO_CONSOLE, timeout=15)
+            self.assertEqual(run.returncode, 2, run.stderr)
+            self.assertEqual(run.stderr, b"")
+            self.assertTrue(run.stdout.isascii(), run.stdout)
+            self.assertEqual(len(run.stdout.splitlines()), 1)
+            report = json.loads(run.stdout)
+            self.assertEqual(report["root"], str(self.root))
+            self.assertEqual(report["code"], "invalid_arguments")
+
+    def test_output_is_capturable_in_pipeline(self):
+        command = r"""
+        $text = & ./install.ps1 -Action invalid -Root $env:TEST_ROOT -NoPath
+        if (($text | ConvertFrom-Json).root -cne $env:TEST_ROOT) { throw 'Pipeline lost data' }
+        $text
+        """
+        root = str(self.base / "中文 🐉")
+        run = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-Command", command], cwd=HERE,
+                             env=dict(os.environ, TEST_ROOT=root), capture_output=True,
+                             creationflags=NO_CONSOLE, timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stderr, b"")
+        self.assertTrue(run.stdout.isascii(), run.stdout)
+        self.assertEqual(json.loads(run.stdout)["root"], root)
+
+    def test_cleanup_report_preserves_failure_and_other_warnings(self):
+        self.archive("0.6.0")
+        failed = self.call("install", fail="checksum_mismatch", sha="0"*64, scenario="cleanup")
+        self.assertEqual(failed["warnings"], ["cleanup_pending"])
+        self.assertEqual(Path(failed["cleanup"]).parent, self.root)
+        (self.root / "attempts").unlink()
+        ok = self.call("install", scenario="cleanup", path_fixture=self.base / "path")
+        self.assertEqual(ok["warnings"], ["path_notification_failed", "cleanup_pending"])
+
+    def test_lock_ownership(self):
+        self.archive("0.6.0")
+        self.root.mkdir()
+        lock = self.root / ".install.lock"
+        lock.write_bytes(b"keep")
+        self.call("uninstall", fail="unmanaged_root")
+        self.assertEqual(lock.read_bytes(), b"keep")
+        lock.unlink()
+        self.call("install")
+        lock.touch()
+        result = self.call("uninstall")
+        if os.name == "nt":
+            self.assertFalse(lock.exists())
+        else:
+            self.assertIn("lock_retained", result["warnings"])
+            self.assertEqual(lock.read_bytes(), b"")
+
+    def test_linked_lock_is_preserved(self):
+        self.root.mkdir()
+        lock = self.root / ".install.lock"
+        user = self.base / "empty"
+        user.touch()
+        try:
+            lock.symlink_to(user)
+        except OSError:
+            self.skipTest("file link unavailable")
+        self.call("uninstall", fail=True)
+        self.assertTrue(lock.is_symlink())
+        self.assertTrue(user.exists())
+
+    def test_busy_lock_and_release(self):
+        self.archive("0.6.0")
+        self.root.mkdir()
+        command = r"""
+        $lock = [IO.File]::Open("$env:TEST_ROOT/.install.lock", 'CreateNew', 'Write', 'None')
+        try { & ./install.ps1 -Action invalid -NoPath; [void][Console]::Out.Flush(); [void][Console]::ReadLine() }
+        finally { $lock.Dispose() }
+        """
+        env = dict(os.environ, LOCALAPPDATA=str(self.base / "中文"), TEST_ROOT=str(self.root))
+        with subprocess.Popen([SHELL, "-NoProfile", "-NonInteractive", "-Command", command], cwd=HERE,
+                              env=env, stdout=subprocess.PIPE, stdin=subprocess.PIPE, encoding="utf-8") as lock:
+            try:
+                report = json.loads(lock.stdout.readline())
+                self.assertEqual(Path(report["root"]), self.base / "中文/dst-toolbox")
+                self.call("install", fail="install_busy")
+                self.call("status", fail="install_busy")
+            finally:
+                lock.communicate("\n", timeout=15)
+        self.call("install")
+
+    def test_redirect_rules_offline(self):
+        script = r"""
+        $ErrorActionPreference = 'Stop'
+        . ./install.ps1 -NoPath
+        $base = [Uri]'https://example.invalid/test.zip'
+        foreach ($location in $null,'','http://example.invalid/file','https://user@example.invalid/') {
+            try { $null = Resolve-Redirect $base $location }
+            catch { continue }
+            throw 'Invalid redirect accepted'
+        }
+        (Resolve-Redirect $base './next').AbsoluteUri
+        """
+        run = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-Command", script],
+                             cwd=HERE, capture_output=True, encoding="utf-8", timeout=15)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), "https://example.invalid/next")
+
+    def test_archive_metadata_and_arguments(self):
+        self.archive("0.6.0", dlls=["unexpected.dll"])
+        self.call("install", fail="invalid_archive")
+        self.archive("0.6.0", extra="bad/")
+        self.call("install", fail="invalid_archive")
+        self.call("unknown", fail="invalid_arguments")
+
+    def test_unexpected_runtime_payload(self):
+        for name in ("_internal/concrt140.dll", "tools.msm", "install.msu", "files.cab",
+                     "extra.exe", "module.pyd"):
+            with self.subTest(payload=name):
+                self.archive("0.6.0", payload=name)
+                self.call("install", fail="invalid_archive")
 
     def test_linked_parent(self):
         linked = self.base / "link"
