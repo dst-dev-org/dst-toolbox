@@ -51,13 +51,17 @@ try {
 $probe = @'
 import _winapi
 from pathlib import Path
-import re, subprocess, sys
+import re, stat, subprocess, sys
 try:
     groups = subprocess.check_output([sys.argv[2], "/groups", "/fo", "csv", "/nh"], stderr=subprocess.DEVNULL)
     sid = re.search(rb"\bS-1-16-\d+\b", groups)
 except (OSError, subprocess.CalledProcessError):
     sid = None
 print("integrity_python=" + (sid[0].decode("ascii") if sid else "unknown"))
+# Path.is_junction was added in 3.12. Inspect the directory entry, not its target.
+def is_junction(path):
+    return path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+
 root = Path(sys.argv[1])
 target, link = root / "python-target", root / "python-junction"
 marker = target / "marker"
@@ -69,10 +73,10 @@ try:
             raise OSError("Probe path is in use")
         _winapi.CreateJunction(str(target), str(link))
         try:
-            if not link.is_junction() or (link / "marker").read_bytes() != b"ok":
+            if not is_junction(link) or (link / "marker").read_bytes() != b"ok":
                 raise OSError("Junction readback failed")
         finally:
-            if link.is_junction():
+            if is_junction(link):
                 link.rmdir()
         if marker.read_bytes() != b"ok":
             raise OSError("Target changed")

@@ -52,6 +52,15 @@ class BuildTools(unittest.TestCase):
         self.assertIn(f"linker={gcc}", calls[1])
         self.assertEqual(list(self.root.iterdir()), [gcc.parent])
 
+    def test_native_reuse_map_path_is_one_linker_argument(self):
+        target = self.root / "native, reuse"
+        with patch.dict(os.environ, MINGW_ROOT=str(self.root)), patch.object(build_fullmoon, "linker"), \
+                patch.object(sys, "platform", "win32"), patch.object(subprocess, "run") as run, \
+                patch.object(build_fullmoon.shutil, "copy"):
+            build_fullmoon.build(target)
+        flags = [v.removeprefix("link-arg=") for v in map(str, run.call_args.args[0]) if v.startswith("link-arg=")]
+        self.assertEqual(flags, ["-Xlinker", "-Map", "-Xlinker", str(target / "cargo/fullmoon-dst.map")])
+
     def test_missing_windows_linker_is_local(self):
         with patch.dict(os.environ, MINGW_ROOT=str(self.root)), patch.object(subprocess, "run") as run:
             with self.assertRaises(FileNotFoundError):

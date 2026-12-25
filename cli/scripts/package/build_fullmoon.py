@@ -57,8 +57,13 @@ def build(run):
     flags = [f"--remap-path-prefix={path}={alias}" for path, alias in prefixes.items()]
     env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
     env["CARGO_PROFILE_RELEASE_STRIP"] = "symbols"
-    subprocess.run([*cargo, "build", "--release", "--locked", "--target", target,
-                    "--target-dir", output], cwd=CRATE, env=env, check=True)
+    # Only the final executable should write this map, never a dependency or build script.
+    link_map = output / "fullmoon-dst.map"
+    switch = "-Map" if windows else "-map"
+    subprocess.run([*cargo, "rustc", "--bin", "fullmoon-dst", "--release", "--locked", "--target", target,
+                    "--target-dir", output, "--", "-C", "link-arg=-Xlinker", "-C", f"link-arg={switch}",
+                    "-C", "link-arg=-Xlinker", "-C", f"link-arg={link_map}"],
+                   cwd=CRATE, env=env, check=True)
     shutil.copy(output / target / "release" / exe, run / "backend" / exe)
 
 

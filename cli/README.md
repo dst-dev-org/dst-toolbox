@@ -1,6 +1,6 @@
 # DST Toolbox CLI
 
-以下命令在仓库的 `cli/` 下执行。版本 `0.6.0.dev1`，JSON 报告主版本为 1。仅用可信素材和后端。转换写入新目标，父目录须已存在。Windows 资源输入和输出路径请使用不带 `..` 的路径。运行时无需 Steam Mod Tools，也不会自动下载后端。
+以下命令在仓库的 `cli/` 下执行。版本 `0.6.0`，JSON 报告主版本为 1。仅用可信素材和后端。转换写入新目标，父目录须已存在。Windows 资源输入和输出路径请使用不带 `..` 的路径。运行时无需 Steam Mod Tools，也不会自动下载后端。
 
 ## 只读检查
 
@@ -236,5 +236,9 @@ python3 -I -S -B -m unittest discover -s tests -p test_cli.py
 DST_TEST_BACKEND="$run/backend" "$run/env/bin/python" -B -m unittest discover -s tests
 "$run/env/bin/python" -B scripts/ktech/check_atlas.py "$run"
 ```
+
+Windows 单独跑测试时，未配置后端和测试替身且缺 MinGW Make 或 Git 的 `usr/bin/sh.exe`，相关 Shell 测试会跳过。完整构建缺少工具仍会失败。Junction 探针可由 Python 3.11+ 独立执行，打包环境仍固定为 3.13。
+
+完整构建的原始链接映射留在构建目录。ktech 和 krane 分别写入 `build/*.map`（Mac）或 `ktools-build/*.map`（Windows），另有 `scml-build/klei-scml-stage.map` 与 `cargo/fullmoon-dst.map`。这些文件含本地路径，仅供内部核对。复用原生构建时，前三份映射留在原目录。
 
 最后一项利用构建目录内的 ktools 测试图集对照 135 个元素。仅运行 Python 套件时若缺少 `DST_TEST_BACKEND`，原生集成用例会跳过。旧脚本与 Rust 工程的检查见[仓库说明](../README.md)。

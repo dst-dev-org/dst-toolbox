@@ -70,6 +70,7 @@ class WindowsEnvironment(unittest.TestCase):
                 if ($git.Shell -ne $usr -or $git.Bash -ne $env:GIT_BASH) { throw 'wrong Git shell' }
             }
             Remove-Item -LiteralPath $usr
+            if (& $resolve -Optional) { throw 'optional sh returned a launcher' }
             try { & $resolve -GitBash 'Program Files/Git/bin/bash.exe' }
             catch { if ($_.Exception.Message -notmatch 'sh\.exe') { throw }; return }
             throw 'selected the Git launcher'
@@ -93,7 +94,8 @@ class WindowsEnvironment(unittest.TestCase):
                     'PYTHONIOENCODING', 'MAKEFLAGS'
             $before = @{}
             foreach ($key in $keys) { $before[$key] = [Environment]::GetEnvironmentVariable($key) }
-            foreach ($outcome in '0', '3') {
+            $keepTmp = $false
+            foreach ($outcome in '0', '3', '0') {
                 $env:RESULT = $outcome
                 $failed = $false
                 try {
@@ -104,6 +106,11 @@ class WindowsEnvironment(unittest.TestCase):
                     $failed = $true
                 }
                 if ($failed -ne ($outcome -eq '3') -or $LASTEXITCODE -ne [int]$outcome) { throw 'wrong status' }
+                if ((Test-Path ./tmp) -ne $keepTmp) { throw 'wrong tmp ownership' }
+                if ($failed) {
+                    New-Item -ItemType Directory -Path ./tmp | Out-Null
+                    $keepTmp = $true
+                }
                 if (-not $PSNativeCommandUseErrorActionPreference) { throw 'changed native handling' }
                 foreach ($key in $keys) {
                     if ($before[$key] -cne [Environment]::GetEnvironmentVariable($key)) { throw "leaked $key" }

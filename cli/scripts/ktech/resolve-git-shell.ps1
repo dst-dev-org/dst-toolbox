@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param([string]$GitBash = $env:GIT_BASH)
+param([string]$GitBash = $env:GIT_BASH, [switch]$Optional)
 $ErrorActionPreference = 'Stop'
 if (-not $GitBash) {
     foreach ($name in 'ProgramFiles', 'ProgramFiles(x86)') {
@@ -11,6 +11,7 @@ if (-not $GitBash) {
     }
 }
 if (-not $GitBash -or -not (Test-Path -LiteralPath $GitBash -PathType Leaf)) {
+    if ($Optional) { return }
     throw 'Set GIT_BASH to Git for Windows bash.exe.'
 }
 $bash = (Resolve-Path -LiteralPath $GitBash).Path
@@ -19,5 +20,8 @@ $bash = (Resolve-Path -LiteralPath $GitBash).Path
 $parent = Split-Path (Split-Path $bash -Parent) -Parent
 $usr = if ((Split-Path $parent -Leaf) -eq 'usr') { $parent } else { Join-Path $parent 'usr' }
 $shell = Join-Path $usr 'bin\sh.exe'
-if (-not (Test-Path -LiteralPath $shell -PathType Leaf)) { throw 'Git usr/bin/sh.exe was not found.' }
+if (-not (Test-Path -LiteralPath $shell -PathType Leaf)) {
+    if ($Optional) { return }
+    throw 'Git usr/bin/sh.exe was not found.'
+}
 return [PSCustomObject]@{ Bash = $bash; Shell = $shell }

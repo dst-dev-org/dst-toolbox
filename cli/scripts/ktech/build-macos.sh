@@ -53,6 +53,7 @@ pkg-config --modversion zlib libpng
 cp -R stage/dst-toolbox/. "$P/"
 grep -E 'PNG +--with-png=yes[[:space:]]+yes' magick.log
 "$CMAKE" -S src/ktools -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="$CXXFLAGS -I$P/include/ImageMagick-7" \
+  "-DCMAKE_PROJECT_ktools_INCLUDE=$here/link-maps.cmake" \
   -DImageMagick_MagickCore_INCLUDE_DIR="$P/include/ImageMagick-7" -DImageMagick_MagickWand_INCLUDE_DIR="$P/include/ImageMagick-7" \
   -DImageMagick_Magick++_INCLUDE_DIR="$P/include/ImageMagick-7" -DCMAKE_OSX_ARCHITECTURES=arm64 -DDISABLE_CPU_EXTENSIONS=ON \
   -DBUNDLED_DEPENDENCIES=OFF -DBUILD_SQUISH_WITH_OPENMP=OFF -DBUILD_SQUISH_WITH_SSE2=OFF \

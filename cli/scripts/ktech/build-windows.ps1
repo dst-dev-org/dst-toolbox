@@ -170,6 +170,7 @@ Invoke-InBuildEnvironment {
     $cmakeArgs = @(
         '-S', (Join-Path $srcRoot 'ktools'), '-B', (Join-Path $Run 'ktools-build'), '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
         "-DCMAKE_C_COMPILER=$mingwBin\gcc.exe", "-DCMAKE_CXX_COMPILER=$mingwBin\g++.exe", "-DCMAKE_MAKE_PROGRAM=$Ninja",
+        "-DCMAKE_PROJECT_ktools_INCLUDE=$PSScriptRoot/link-maps.cmake",
         '-DDISABLE_CPU_EXTENSIONS=ON', '-DBUNDLED_DEPENDENCIES=OFF',
         '-DBUILD_SQUISH_WITH_OPENMP=OFF', '-DBUILD_SQUISH_WITH_SSE2=OFF', '-DBUILD_SQUISH_WITH_ALTIVEC=OFF',
         "-DCMAKE_C_FLAGS=-D_LIB $map", "-DCMAKE_CXX_FLAGS=-D_LIB $map",

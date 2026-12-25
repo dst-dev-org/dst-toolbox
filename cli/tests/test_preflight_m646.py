@@ -17,15 +17,26 @@ import handoff
 
 
 def windows_make_shell():
-    # Use the same Git for Windows layout as the build, including Program Files.
-    shell = subprocess.check_output(
-        ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
-         "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (./resolve-git-shell.ps1).Shell"],
-        cwd=KTECH, timeout=15).decode("utf-8").strip()
+    def missing(tool):
+        message = f"{tool} required for Windows shell tests"
+        if os.environ.get("DST_TEST_STUB") or os.environ.get("DST_TEST_BACKEND"):
+            raise RuntimeError(message)
+        raise unittest.SkipTest(message)
+
     mingw = os.environ.get("MINGW_ROOT")
     make = Path(mingw) / "bin/mingw32-make.exe" if mingw else shutil.which("mingw32-make.exe")
-    if not make or not shell:
-        raise RuntimeError("Git sh.exe and MinGW Make required")
+    if not make or not Path(make).is_file():
+        missing("MinGW Make")
+    if not shutil.which("pwsh"):
+        missing("PowerShell 7")
+    # The resolver returns no output only for an absent optional tool.
+    shell = subprocess.check_output(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+         "$ErrorActionPreference='Stop'; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+         "$git = ./resolve-git-shell.ps1 -Optional; if ($git) { $git.Shell }"],
+        cwd=KTECH, timeout=15).decode("utf-8").strip()
+    if not shell:
+        missing("Git usr/bin/sh.exe")
     return make, Path(shell)
 
 

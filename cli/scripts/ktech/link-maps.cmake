@@ -1,0 +1,10 @@
+# Attach to the two executable links only, after the upstream targets exist.
+if(APPLE)
+    set(dst_map_flag "-map")
+elseif(MINGW)
+    set(dst_map_flag "-Map")
+else()
+    message(FATAL_ERROR "Unsupported linker for the standalone package")
+endif()
+cmake_language(DEFER CALL target_link_options ktech PRIVATE "LINKER:${dst_map_flag},ktech.map")
+cmake_language(DEFER CALL target_link_options krane PRIVATE "LINKER:${dst_map_flag},krane.map")

@@ -38,8 +38,11 @@ $Stub = [IO.Path]::GetFullPath($Stub)
 if ((Test-Path -LiteralPath $Stub) -or (Split-Path $Stub -Parent) -eq $Backend) {
     throw 'Use a new stub file outside the backend directory.'
 }
-New-Item -ItemType Directory -Force -Path (Split-Path $Stub -Parent) | Out-Null
-New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+$createdTmp = -not (Test-Path -LiteralPath $tmp)
+if ($createdTmp) { New-Item -ItemType Directory -Path $tmp | Out-Null }
+if (-not $privateStub) {
+    New-Item -ItemType Directory -Force -Path (Split-Path $Stub -Parent) | Out-Null
+}
 . (Join-Path $PSScriptRoot '..\ktech\build-environment.ps1')
 Invoke-InBuildEnvironment {
     $env:TEMP = $tmp
@@ -57,5 +60,10 @@ Invoke-InBuildEnvironment {
     } finally {
         Pop-Location
         if ($privateStub) { [IO.File]::Delete($Stub) }
+        if ($createdTmp -and [IO.Directory]::Exists($tmp) -and
+            -not ([IO.File]::GetAttributes($tmp) -band [IO.FileAttributes]::ReparsePoint) -and
+            [IO.Directory]::GetFileSystemEntries($tmp).Length -eq 0) {
+            [IO.Directory]::Delete($tmp)
+        }
     }
 }

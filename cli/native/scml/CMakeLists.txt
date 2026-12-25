@@ -29,6 +29,11 @@ add_executable(klei-scml-stage stage.cpp
     ${klei}/SCMLpp.cpp ${klei}/XML_Helpers.cpp
     ${klei}/tinyxml.cpp ${klei}/tinyxmlerror.cpp ${klei}/tinyxmlparser.cpp ${klei}/tinystr.cpp)
 target_compile_features(klei-scml-stage PRIVATE cxx_std_17)
+if(APPLE)
+    target_link_options(klei-scml-stage PRIVATE "LINKER:-map,klei-scml-stage.map")
+elseif(MINGW)
+    target_link_options(klei-scml-stage PRIVATE "LINKER:-Map,klei-scml-stage.map")
+endif()
 target_include_directories(klei-scml-stage PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}" "${klei}" "${klei}/../../lib")
 
