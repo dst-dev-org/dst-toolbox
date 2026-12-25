@@ -35,19 +35,33 @@ class RuntimeNotices(unittest.TestCase):
         runtime.verify(self.root, self.manifest, windows)
         return report
 
-    def test_windows_runtime_and_pending_vendor_terms(self):
-        for name in ("python313.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "libcrypto-3-x64.dll",
+    def test_windows_runtime_and_external_vc(self):
+        for name in ("python313.dll", "libcrypto-3-x64.dll",
                      "libssl-3-x64.dll", "libffi-8.dll", "_decimal.pyd", "_bz2.pyd", "pyexpat.pyd",
                      "_socket.pyd", "PIL/_imaging.cp313-win_amd64.pyd", "yaml/_yaml.cp313-win_amd64.pyd"):
             self.write(self.lib / name)
         report = self.collect(True)
-        self.assertEqual(len(report["files"]), 12)
+        self.assertEqual(len(report["files"]), 10)
         self.assertEqual(report["files"]["_internal/_decimal.pyd"], ["CPython", "mpdecimal"])
         self.assertIn("OpenSSL-3", report["files"]["_internal/libssl-3-x64.dll"])
-        self.assertTrue(report["components"]["MSVC"]["review_required"])
-        self.assertFalse(report["components"]["MSVC"]["texts"])
+        self.assertNotIn("MSVC", report["components"])
+        vc = report["external"]["MSVC"]
+        self.assertEqual(vc["dlls"], ["vcruntime140.dll", "vcruntime140_1.dll"])
+        self.assertEqual(vc["allowed_imports"]["_internal/python313.dll"], ["vcruntime140.dll"])
+        self.assertEqual((self.root / vc["probe"]).read_bytes(), runtime.VC_PROBE.read_bytes())
         self.manifest["channel"] = "release"
         with self.assertRaises(ValueError):
+            runtime.verify(self.root, self.manifest, True)
+
+    def test_archive_rejects_omitted_external_vc_or_changed_probe(self):
+        self.write(self.lib / "python313.dll")
+        report = self.collect(True)
+        self.write_report({k: v for k, v in report.items() if k != "external"})
+        with self.assertRaisesRegex(ValueError, "notices"):
+            runtime.verify(self.root, self.manifest, True)
+        self.write_report(report)
+        (self.root / "check-vc.ps1").write_text("exit 0")
+        with self.assertRaisesRegex(ValueError, "probe"):
             runtime.verify(self.root, self.manifest, True)
 
     def test_wrong_runtime_package_version(self):
@@ -69,7 +83,7 @@ class RuntimeNotices(unittest.TestCase):
     def test_unknown_native_file_fails_at_collection_and_verification(self):
         self.write(self.lib / "python313.dll")
         self.collect(True)
-        for name in ("new.dll", "subdir/_decimal.pyd", "PIL/_new.cp313-win_amd64.pyd"):
+        for name in ("new.dll", "subdir/_decimal.pyd", "PIL/_new.cp313-win_amd64.pyd", "VCRUNTIME140.DLL"):
             path = self.lib / name
             self.write(path)
             with self.subTest(name=name):

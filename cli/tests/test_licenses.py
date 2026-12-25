@@ -63,10 +63,10 @@ class Notices(unittest.TestCase):
 
     def test_official_texts_are_verified_per_platform(self):
         mac = notices.upstream_notices(self.output, False)
-        self.assertEqual(set(mac), {"MPL-2.0.txt", "GPL-3.0.txt"})
+        self.assertEqual(set(mac), {"MPL-2.0.txt", "GPL-3.0.txt", "SCMLpp-MIT.txt", "COPYRIGHT-library.html"})
         windows = notices.upstream_notices(self.output, True)
         self.assertEqual(set(windows) - set(mac),
-                         {"GCC-Runtime-3.1.txt", "winpthreads.txt", "MinGW-w64.txt"})
+                         {"GCC-Runtime-3.1.txt", "winpthreads.txt", "MinGW-w64.txt", "MinGW-runtime.txt"})
         for name, source in windows.items():
             self.assertEqual(hashlib.sha256((self.output / name).read_bytes()).hexdigest(),
                              source["sha256"])
@@ -76,7 +76,8 @@ class Notices(unittest.TestCase):
 
     def test_locked_build_inputs(self):
         notices.build_inputs(self.output, windows=True)
-        for name in ("scml/upstream.lock.json", "ktech/exact-mips.patch", "ktech/low-alpha.patch",
+        for name in ("scml/upstream.lock.json", "scml/filtered.sha256", "package/python-sources.lock.json",
+                     "ktech/exact-mips.patch", "ktech/low-alpha.patch",
                      "ktech/windows-sources.lock.json", "package/requirements-windows.txt"):
             self.assertTrue((self.output / "inputs" / name).is_file(), name)
         self.assertFalse((self.output / "inputs/package/requirements-macos.txt").exists())

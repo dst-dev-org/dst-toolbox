@@ -1,6 +1,7 @@
 --- a/src/ktech/image_processing.hpp
 +++ b/src/ktech/image_processing.hpp
-@@ -121,7 +121,9 @@
+@@ -121,7 +121,10 @@
++        // Modified by DST Wiki contributors on 2026-12-23 (exact-mips).
  
      while (width > 0 || height > 0) {
          img.filterType(options::filter);

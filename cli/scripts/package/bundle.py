@@ -14,6 +14,8 @@ import tarfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import package_notices
+import python_source
+import runtime_notices
 
 HERE = Path(__file__).resolve().parent
 CLI_ROOT = HERE.parents[1]
@@ -159,13 +161,33 @@ def check_pe(path, available=frozenset()):
         pe.close()
 
 
+def remove_staged_vc(root):
+    """Remove only PyInstaller's local DLL copies from its newly created staging directory."""
+    internal = root / "_internal"
+    if is_link(internal):
+        raise ValueError("linked runtime directory")
+    for path in internal.iterdir():
+        if path.name.lower() in runtime_notices.VC_DLLS:
+            if is_link(path) or not path.is_file():
+                raise ValueError(f"invalid staged DLL: {path.name}")
+            path.unlink()
+
+
 def check_windows_runtime(root):
     # Only Python modules load after the bootloader adds _internal to
     # DLL search paths. Standalone backends also require system imports only.
     binaries = []
     libraries = {}
+    executables = {"dst-toolbox.exe", *(f"backend/{tool}.exe" for tool in TOOLS)}
     for path in root.rglob("*"):
         suffix = path.suffix.lower()
+        relative = path.relative_to(root).as_posix()
+        internal = path.is_relative_to(root / "_internal")
+        if (suffix in {".msi", ".msm", ".cab", ".msu"}
+                or (suffix == ".exe" and relative not in executables)
+                or (suffix in {".pyd", ".dll"} and not internal)
+                or (suffix == ".dll" and path.name.lower().startswith(("vcruntime", "msvcp", "concrt")))):
+            raise ValueError(f"unexpected Windows runtime payload: {relative}")
         if suffix not in (".exe", ".pyd", ".dll"):
             continue
         if is_link(path) or not path.is_file():
@@ -178,6 +200,7 @@ def check_windows_runtime(root):
         available = set()
         if path.is_relative_to(root / "_internal"):
             available = shared | libraries.get(path.parent, set())
+            available.update(runtime_notices.vc_imports(path.relative_to(root / "_internal").as_posix()))
         check_pe(path, available)
 
 
@@ -241,6 +264,7 @@ def freeze(run, output):
             raise SystemExit("Windows x64 required")
     elif (sys.platform, platform.machine()) != ("darwin", "arm64"):
         raise SystemExit("macOS arm64 required")
+    python_source.check_interpreter(run, WINDOWS)
     output.mkdir()
     work = run / (output.name + "-work")
     work.mkdir()
@@ -258,6 +282,8 @@ def freeze(run, output):
     ])
     subprocess.run(command, cwd=CLI_ROOT, check=True)
     root = work / "dist/dst-toolbox"
+    if WINDOWS:
+        remove_staged_vc(root)
     (root / "backend").mkdir()
     for tool in TOOLS:
         source = run / "backend" / binary_name(tool)
@@ -287,7 +313,7 @@ def freeze(run, output):
         raise ValueError("native source archives are missing from the run directory")
     manifest = {
         "cli_version": __version__, "platform": PLATFORM, "channel": "local-preview",
-        "python": platform.python_version(),
+        "python": platform.python_version(), "python_source": python_source.locked(WINDOWS),
         "build_packages": {d.name.lower(): d.version for d in metadata.distributions()},
         "packages": {name: metadata.version(name) for name in package_notices.RUNTIME_WHEELS},
         "native_sources": {f.name: digest(f) for f in source_archives},

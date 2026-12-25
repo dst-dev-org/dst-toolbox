@@ -34,7 +34,9 @@ scripts/package/build-macos.sh "$run"
 
 [构建入口](scripts/package/build-macos.sh) 在 `$run` 下新建环境，按[依赖锁](scripts/package/requirements-macos.txt)安装 wheel。[采样器](native/scml/)核对 Klei 文件的 Git 对象和 SHA-256，再在临时副本上应用补丁。[原生工具](scripts/ktech/)共用一次编译的 ImageMagick、libpng 和 ktools 源码。可用 `DST_SOURCE_CACHE` 指向仅含 `ktools.tar.gz`、`ImageMagick.tar.gz`、`libpng.tar.gz` 的本地目录，仍校验摘要。获取失败时检查来源、网络和校验值，换新目录重试。
 
-构建依次运行 196 组 mip 尺寸检查、135 个图集元素检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置 ktech、krane、klei-scml-stage 和 fullmoon-dst，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。已有 macOS arm64 与 Windows x64 双向验收。干净异机、签名公证和对外分发审核仍需单独完成，详见[第三方声明](../NOTICE)。本地包带有 PyYAML、fullmoon-dst 和 Rust 依赖锁。对外分发前仍需逐项核对 Rust 传递依赖的许可与对应源码。
+构建依次运行 196 组 mip 尺寸检查、135 个图集元素检查、[测试套件](tests/)和[归档验证](scripts/package/verify.py)。`$run/backend/` 放置 ktech、krane、klei-scml-stage 和 fullmoon-dst，`$run/output/` 包含本地预览归档和校验文件，`$run/verify/verified.json` 记录归档调用。失败时保留构建目录，原生编译日志在其顶层。预览包解压后保留整个目录，按[随包说明](scripts/package/PREVIEW.md)使用。每个新候选均需同提交双向验收。干净异机、签名公证和对外分发审核仍需单独完成，详见[第三方声明](../NOTICE)。
+
+两端完整构建先用本机 Python 3.13 和 uv 预检，再从[锁定的 CPython 归档](scripts/package/python-sources.lock.json)建立打包环境。可用 `DST_PYTHON_ARCHIVE` 指定本地原始 tar.gz，摘要不匹配会停止。未指定时下载锁定版本。`DST_SCML_UPSTREAM` 可指向经过原始锁或过滤锁校验的采样器上游目录。macOS 完整包无需另装 Python 或原生后端。[对应源码](scripts/package/corresponding/README.md)单独制备和校验。
 
 ## 在 Windows x64 独立重建
 
@@ -57,7 +59,7 @@ rustup toolchain install 1.99.0-x86_64-pc-windows-gnu --profile minimal
 
 [打包脚本](scripts/package/build-windows.ps1)按[依赖锁](scripts/package/requirements-windows.txt)安装，执行 196 组 mip、135 个图集元素、[完整测试](scripts/package/test-windows.ps1)、[合成 QA](scripts/package/qa_windows.py)和[归档验证](scripts/package/verify.py)。运行包在 `$run\output`，另查 `$run\qa.json` 和 `$run\verify\verified.json`。超时会终止 Windows Job 内的后端和子进程，无法绑定时返回 `backend_job_unavailable`，退出 2。
 
-按[随包说明](scripts/package/PREVIEW-windows.md)执行双向 `selftest`。指定外部后端时，`doctor --for` 会检查所需程序的 Windows x64 PE 文件头。
+Windows 运行包内置 Python 和四个后端，VC 运行库由系统提供。启动前先按[随包说明](scripts/package/PREVIEW-windows.md)运行 `check-vc.ps1`，只读检查系统里的两个 AMD64 VC DLL，最低文件版本为 14.44.35211.0。缺件时按提示从微软获取 x64 VC++ v14 运行库。检查通过后再执行双向 `selftest`。指定外部后端时，`doctor --for` 会检查所需程序的 Windows x64 PE 文件头。
 
 两端预览包的 `manifest.json` 分别记录构建环境 `build_packages` 和随包相关的 `packages`。`licenses/components.json` 的 `runtime` 按实际文件映射声明，未识别组件会中止打包。标有 `review_required` 的参考声明与未决条款需在分发前复核，预览包请勿外发。
 
@@ -86,7 +88,9 @@ python3 scripts/package/handoff.py finish --completed /absolute/path/mac-run
 - 本地参数、路径、收据、启动、Job 绑定或预检失败不会更新远端任务。Windows 构建或自检、Mac 反向自检运行失败或超时时，脚本尝试回传阶段和错误码。回传失败时保留原始错误，并在 stderr 提示 `failure_report_not_sent`。
 - 两端构建入口先测试目录读写、改名和删除（退出 71，`preflight_directory_failed`），再用 uv 创建并启动虚拟环境（退出 72，`preflight_uv_failed`）。单独预检可用 `scripts/package/build-macos.sh "$probe" --preflight-only` 或 `.\scripts\package\build-windows.ps1 -Run $probe -PreflightOnly`。探测目录保留，正式构建另选新路径。
 - Windows 单独预检和完整构建都由 `pwsh` 与虚拟环境中的 Python 分别创建、读取并删除目录联接点（Junction）。任一探测失败即退出 73（`preflight_junction_failed`）。探测日志只记录能力结果和各自 `whoami` 子进程报告的完整性 SID，SID 仅供诊断。
-- Windows 完整构建另查工具链（退出 74，`preflight_toolchain_failed`）。从源码构建 ktools 时会实际运行 MinGW Make，确认其使用选定的 Git `sh.exe`（退出 75，`preflight_shell_failed`），不再创建 `gitbin` 联接点。以上 71–75 均为构建脚本的失败退出码。`handoff.py` 遇到这些预检失败时退出 1，在 JSON 的 `error` 字段返回对应错误码，不更新远端 QA 任务。
+- Windows 完整构建另查工具链（退出 74，`preflight_toolchain_failed`）。从源码构建 ktools 时会实际运行 MinGW Make，确认其使用选定的 Git `sh.exe`（退出 75，`preflight_shell_failed`），不再创建 `gitbin` 联接点。Windows 还会在预检阶段检查外部 VC 运行库（退出 76，`preflight_vc_failed`）。以上 71–76 均为构建脚本的失败退出码。`handoff.py` 遇到这些预检失败时退出 1，在 JSON 的 `error` 字段返回对应错误码，不更新远端 QA 任务。
+
+本轮 Windows 验收用集成分支任务指定的干净提交。先核对 `status` 的 revision、QA 和 `waiting_windows`，用新工作目录执行 `windows`，不复用后端。保留原日志、四份链接 map、解释器来源、归档 SHA-256 和调用统计。确认 ZIP 不含 VC DLL 或安装包，核对随包 `check-vc.ps1` 结果、系统 DLL 版本及隔离自检。缺件或受系统策略限制时原样回报，勿更改系统。成功后回报 QA、`waiting_mac` 与上述结果。
 
 ## 用自制样例验证转换
 

@@ -1,0 +1,185 @@
+{
+  "native/ImageMagick.tar": {
+    "cache": "inputs",
+    "path": "native/ImageMagick.tar.gz",
+    "sha256": "2db8a1f9bac19831c76574e4fd514ecb80a71a49911ee5dc8c1f3fb6d9d550df",
+    "tar_sha256": "716623e9fb1171f44d009cd483f7dde82d8e7a2949aa20eb0dd8bba9ef78b945",
+    "url": "https://codeload.github.com/ImageMagick/ImageMagick/tar.gz/refs/tags/7.1.2-18"
+  },
+  "native/ktools.tar": {
+    "cache": "inputs",
+    "path": "native/ktools.tar.gz",
+    "sha256": "78b5d52033596816486e5a9ca888851e341052eec2750423db6c87bc24b7b2a5",
+    "tar_sha256": "46a518d3ef556b42c996c47e3b84021e437436b59f54572b8444e77189dcf89f",
+    "url": "https://codeload.github.com/dstmodders/ktools/tar.gz/8025732bab62eb7f63d3693608a0bd21c1c6216f"
+  },
+  "native/libpng.tar": {
+    "cache": "inputs",
+    "path": "native/libpng.tar.gz",
+    "sha256": "41d74ffe235cb7e8bab40bcad2167f7bb25edbf2231dcfff57ccf4305dc0bfae",
+    "tar_sha256": "41398f0167bc5d2502bafe2352f7fe6fa53e4912748885e48dc66c0f3b946629",
+    "url": "https://codeload.github.com/pnggroup/libpng/tar.gz/refs/tags/v1.6.56"
+  },
+  "native/zlib.tar": {
+    "cache": "inputs",
+    "path": "native/zlib.tar.gz",
+    "sha256": "17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c",
+    "tar_sha256": "3c3bc2509e13817ac240f4de0ba05b6ea0cdd6f17fdbb5acf414f80eaa9503a7",
+    "url": "https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1"
+  },
+  "python/Python-3.13.14.tar": {
+    "cache": "supplement",
+    "path": "Python-3.13.14.tar.xz",
+    "sha256": "639e43243c620a308f968213df9e00f2f8f62332f7adbaa7a7eeb9783057c690",
+    "tar_sha256": "43278470b7f8c113ab2dce30624ebd490b691e3334b31ad8da059c4d07cd611d",
+    "url": "https://www.python.org/ftp/python/3.13.14/Python-3.13.14.tar.xz"
+  },
+  "python/Python-3.13.18.tar": {
+    "cache": "inputs",
+    "path": "python/Python-3.13.18.tar.xz",
+    "sha256": "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68",
+    "tar_sha256": "3b145c5bf41296f30e9df8f51fa67cbf6404c7c4202d7d713ad5873b93a42f82",
+    "url": "https://www.python.org/ftp/python/3.13.18/Python-3.13.18.tar.xz"
+  },
+  "python/bzip2-1.0.8.tar": {
+    "cache": "inputs",
+    "path": "python/bzip2-1.0.8.tar.gz",
+    "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+    "tar_sha256": "67b8d48d909b50dadcf909e5de99ac555347a03a9b68c2cb97a70abd67565a1e",
+    "url": "https://astral-sh.github.io/mirror/files/bzip2-1.0.8.tar.gz"
+  },
+  "python/cpython-source-deps-libffi-e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15.tar": {
+    "cache": "supplement",
+    "path": "cpython-source-deps-libffi-e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15.tar.gz",
+    "sha256": "663f5d15e8e6f0d33438a44784dcd53f8edf72f3575648060be7a1a86240296a",
+    "status": "candidate-reference-only",
+    "tar_sha256": "b993aaf1c20e3d21cb5bb4753044cda44b3a1059c9852da65bd982ec9bb9d345",
+    "url": "https://codeload.github.com/python/cpython-source-deps/tar.gz/e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15"
+  },
+  "python/libffi-3.8.2.tar": {
+    "cache": "inputs",
+    "path": "python/libffi-3.8.2.tar.gz",
+    "sha256": "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92",
+    "tar_sha256": "99d637d8c2b8bb3ce4805311f9f32c916ec7d226f5af5509391f47e7e490a37e",
+    "url": "https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz"
+  },
+  "python/libyaml-0.2.5.tar": {
+    "cache": "supplement",
+    "path": "libyaml-0.2.5.tar.gz",
+    "sha256": "fa240dbf262be053f3898006d502d514936c818e422afdcf33921c63bed9bf2e",
+    "tar_sha256": "7eff5aba4235738694b8dd499832e0f0bf8be7a4a0458d604ba0cac266f7df76",
+    "url": "https://codeload.github.com/yaml/libyaml/tar.gz/refs/tags/0.2.5"
+  },
+  "python/mpdecimal-4.0.0.tar": {
+    "cache": "inputs",
+    "path": "python/mpdecimal-4.0.0.tar.gz",
+    "sha256": "942445c3245b22730fd41a67a7c5c231d11cb1b9936b9c0f76334fb7d0b4468c",
+    "tar_sha256": "ce689c764f3e5de00fe0b838ab33cceabc8aea950cec94a80a56b24126bf5475",
+    "url": "https://astral-sh.github.io/mirror/files/mpdecimal-4.0.0.tar.gz"
+  },
+  "python/openssl-3.5.10.tar": {
+    "cache": "inputs",
+    "path": "python/openssl-3.5.10.tar.gz",
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+    "tar_sha256": "c1dbd39223c2fd56b538db55c059bf731b369ab12e112056055a36380600a72c",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz"
+  },
+  "python/openssl-3.5.7.tar": {
+    "cache": "supplement",
+    "path": "openssl-3.5.7.tar.gz",
+    "sha256": "a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8",
+    "tar_sha256": "382f753cb2a265a87b20b95204609f724a33ccab5b7241c84285d46ef13c09e6",
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.7/openssl-3.5.7.tar.gz"
+  },
+  "python/pbs-20260728.tar": {
+    "cache": "supplement",
+    "path": "pbs-20260728.tar.gz",
+    "sha256": "314a4c06d41e98dde19eceed9b93fd844f70915a30f141b470313f52b3605403",
+    "tar_sha256": "da44ca097a8277893dc22b0e981d60eb2059212e62d26530921cf953e92dcc79",
+    "url": "https://codeload.github.com/astral-sh/python-build-standalone/tar.gz/refs/tags/20260728"
+  },
+  "python/python-build-standalone-20261201.tar": {
+    "cache": "inputs",
+    "path": "python/python-build-standalone-20261201.tar.gz",
+    "sha256": "6be6717856317e89d755eef0dfdf8ad9c0b48e61517906def3ad18134a8f440d",
+    "tar_sha256": "11e7c17bef63176b39fd6819d261baabaecace5b8707d72e6de12f5a69fb8abb",
+    "url": "https://github.com/astral-sh/python-build-standalone/archive/refs/tags/20261201.tar.gz"
+  },
+  "python/sqlite-autoconf-3530100.tar": {
+    "cache": "supplement",
+    "path": "sqlite-autoconf-3530100.tar.gz",
+    "sha256": "83e6b2020a034e9a7ad4a72feea59e1ad52f162e09cbd26735a3ffb98359fc4f",
+    "tar_sha256": "4df090a11b02182057eb2e1da4f9dd06862baafd7698be4c9b839df2f8b5cc91",
+    "url": "https://www.sqlite.org/2026/sqlite-autoconf-3530100.tar.gz"
+  },
+  "python/sqlite-autoconf-3540100.tar": {
+    "cache": "inputs",
+    "path": "python/sqlite-autoconf-3540100.tar.gz",
+    "sha256": "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e",
+    "tar_sha256": "c819f9ed8f9f4edee0416867e6a3179706d7661dcd32d642095a8b47661834ad",
+    "url": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz"
+  },
+  "python/xz-5.8.3.tar": {
+    "cache": "supplement",
+    "path": "xz-5.8.3.tar.gz",
+    "sha256": "3d3a1b973af218114f4f889bbaa2f4c037deaae0c8e815eec381c3d546b974a0",
+    "tar_sha256": "0cff0fc7615eebba537e4c27c73fa55f6340bf35ef6eabbbb029ee0973065837",
+    "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.3/xz-5.8.3.tar.gz"
+  },
+  "python/xz-5.8.4.tar": {
+    "cache": "inputs",
+    "path": "python/xz-5.8.4.tar.gz",
+    "sha256": "0014c7886930454fe8bd4228665b51af55eeae560ea135c9c4cd33f55b2591d9",
+    "tar_sha256": "2de4ac936832210ac417907615bd9ad7aed00c83582d1b29498aba60078e0424",
+    "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.gz"
+  },
+  "python/zlib-1.3.2.tar": {
+    "cache": "supplement",
+    "path": "zlib-1.3.2.tar.gz",
+    "sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+    "tar_sha256": "f625f6c6fca10186d082f7f007f217246a741a266935339809d1267425094973",
+    "url": "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz"
+  },
+  "python/zlib-ng-2.2.4.tar": {
+    "cache": "inputs",
+    "path": "python/zlib-ng-2.2.4.tar.gz",
+    "sha256": "00bbd88709bc416cb96160ab61d3e1c8f76e106799af7328d0fe434dc7dd5004",
+    "tar_sha256": "8b9d2e70acd2735a2d7f44ac72e68309ef3b51523d25389ce66caf68cf422a09",
+    "url": "https://github.com/python/cpython-source-deps/archive/refs/tags/zlib-ng-2.2.4.tar.gz"
+  },
+  "sdist/defusedxml-0.7.1.tar": {
+    "cache": "inputs",
+    "path": "sdist/defusedxml-0.7.1.tar.gz",
+    "sha256": "1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69",
+    "tar_sha256": "c51d082a9db7f4fb2dc6e7a056e9d1f157e7616f6b146c2bfd4bb889b08395de",
+    "url": "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz"
+  },
+  "sdist/pillow-13.0.0.tar": {
+    "cache": "inputs",
+    "path": "sdist/pillow-13.0.0.tar.gz",
+    "sha256": "cdcd1ba258178f7356d74170c9a81ba4eab6a5d55748bc402a5a2a6fe6be3510",
+    "tar_sha256": "3ae0fe8abe86302d8df417a39747b106418d2605bc5e08ad2828da53cb25f7b2",
+    "url": "https://files.pythonhosted.org/packages/ce/a4/9cc30690a394a8305e8be4c9036aa16d0dfddadd09079860b582f562496d/pillow-13.0.0.tar.gz"
+  },
+  "sdist/pyinstaller-6.22.3.tar": {
+    "cache": "inputs",
+    "path": "sdist/pyinstaller-6.22.3.tar.gz",
+    "sha256": "05eb2f5615503e72939a7224d68b4aff572c6b0438ee4a17d0a4b481f399362d",
+    "tar_sha256": "4aa0fa8731e4435bdcac35367e965439d0ccafec9d5dc19202b21644bfc48ecd",
+    "url": "https://files.pythonhosted.org/packages/63/41/f90302845945abd4ed647933ff5ee7c6ac93983187be67f897b6cb613331/pyinstaller-6.22.3.tar.gz"
+  },
+  "sdist/pyinstaller_hooks_contrib-2026.11.tar": {
+    "cache": "inputs",
+    "path": "sdist/pyinstaller_hooks_contrib-2026.11.tar.gz",
+    "sha256": "f7e95f6fccc8a7120464fb3cd2bcaad8e89009665290cedb1e72231fc0314de8",
+    "tar_sha256": "4066f521004adb98d7694499a22810df5eff37099b6b23ffc372454bc4bf69ec",
+    "url": "https://files.pythonhosted.org/packages/3f/e8/6b548b5b5a43e830406ba8bbcaffaa15e1488d4ea5f5abd774db96976d0b/pyinstaller_hooks_contrib-2026.11.tar.gz"
+  },
+  "sdist/pyyaml-6.0.3.tar": {
+    "cache": "inputs",
+    "path": "sdist/pyyaml-6.0.3.tar.gz",
+    "sha256": "d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f",
+    "tar_sha256": "e24f717a300981423649bd16c2295f80a08e99502a1dc3ef0623b5848cf3b28e",
+    "url": "https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz"
+  }
+}

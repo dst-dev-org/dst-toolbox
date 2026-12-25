@@ -1,6 +1,7 @@
 --- a/src/common/image_operations.hpp
 +++ b/src/common/image_operations.hpp
-@@ -327,7 +327,7 @@
+@@ -327,7 +327,8 @@
++        // Modified by DST Wiki contributors on 2026-12-23 (low-alpha).
          using namespace Magick;
  
          double a = double(p[3]) / QuantumRange;

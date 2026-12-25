@@ -10,9 +10,10 @@ from zipfile import ZipFile
 
 from PIL import Image, ImageChops
 
+import package_notices
 import runtime_notices
 from bundle import (
-    ARCHIVE_ROOT, ARCHIVE_SUFFIX, CLI_NAME, CLI_ROOT, PLATFORM, STEM, TOOLS, WINDOWS,
+    ARCHIVE_ROOT, ARCHIVE_SUFFIX, CLI_NAME, CLI_ROOT, NATIVE_NOTICES, PLATFORM, STEM, TOOLS, WINDOWS,
     __version__, binary_name, check_native, digest, inventory,
 )
 
@@ -160,6 +161,16 @@ def verify(output, run):
     assert manifest["cli_version"] == __version__ and manifest["platform"] == PLATFORM
     assert inventory(root) == (manifest["files"], manifest["links"])
     runtime_notices.verify(root, manifest, WINDOWS)
+    dest = root / "licenses"
+    report = json.loads((dest / "components.json").read_bytes())
+    package_notices.verify_inputs(dest, report["upstream_texts"], manifest, WINDOWS)
+    package_notices.verify_copies(dest, WINDOWS)
+    package_notices.verify_components(dest, report, WINDOWS)
+    native = [name.replace("/", "-") for name in NATIVE_NOTICES]
+    package_notices.check_texts(dest, native + ["TinyXML.txt"] + (["zlib-LICENSE"] if WINDOWS else []))
+    if WINDOWS:
+        subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(root / "check-vc.ps1")],
+                       check=True, timeout=30)
     for path in (cli, *(root / "backend" / binary_name(name) for name in TOOLS)):
         assert path.is_file() and (WINDOWS or os.access(path, os.X_OK))
     broken = run / "broken"

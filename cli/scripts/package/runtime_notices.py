@@ -11,7 +11,9 @@ from pathlib import Path
 LICENSES = Path(__file__).resolve().parents[2] / "licenses"
 RAW = "https://raw.githubusercontent.com/"
 PBS = RAW + "astral-sh/python-build-standalone/20261201/"
-MSVC = "https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170"
+VC_MINIMUM = "14.44.35211.0"
+VC_DLLS = ("vcruntime140.dll", "vcruntime140_1.dll")
+VC_PROBE = Path(__file__).with_name("check-vc.ps1")
 # SHA-256 covers the exact notice bytes, not the archive or binary.
 REFERENCES = {
     "OpenSSL-3": (
@@ -56,6 +58,20 @@ REFERENCES = {
     ),
 }
 
+# Windows PBS builds libffi from the CPython dependency branch. This is
+# a versioned reference for attribution, not proof of its exact checkout.
+WINDOWS_REFERENCES = {
+    "libffi": (
+        RAW + "python/cpython-source-deps/e7a5ad74ebde4c7fc7ba679875dc46bda35e2a15/LICENSE",
+        "67894089811f93fca47a76f85e017da6f8582d4ba0905963c6e0f1ad6df7a195",
+    ),
+    "OpenSSL-3": (RAW + "openssl/openssl/openssl-3.5.7/LICENSE.txt", REFERENCES["OpenSSL-3"][1]),
+    "Expat": (RAW + "python/cpython/v3.13.14/Modules/expat/COPYING", REFERENCES["Expat"][1]),
+    "liblzma": (RAW + "tukaani-project/xz/v5.8.3/COPYING.0BSD", REFERENCES["liblzma"][1]),
+    "sqlite": (PBS.replace("20261201", "20260728") + "LICENSE.sqlite.txt", REFERENCES["sqlite"][1]),
+    "zlib": (RAW + "madler/zlib/v1.3.2/LICENSE", REFERENCES["zlib"][1]),
+}
+
 # The pinned Pillow wheel consolidates its native library notices in a single file.
 RUNTIME_WHEELS = ("pyinstaller", "pillow", "defusedxml", "pyyaml")
 PROVIDER_TEXTS = {
@@ -80,7 +96,6 @@ def known_files(windows):
             "python313.dll": ["CPython", "zlib"], "python3.dll": ["CPython"],
             "libcrypto-3-x64.dll": ["OpenSSL-3"], "libssl-3-x64.dll": ["OpenSSL-3"],
             "libffi-8.dll": ["libffi"], "sqlite3.dll": ["sqlite"],
-            "vcruntime140.dll": ["MSVC"], "vcruntime140_1.dll": ["MSVC"],
         })
         for module in ("_asyncio", "_elementtree", "_multiprocessing", "_overlapped", "_queue",
                        "_socket", "_uuid", "_wmi", "_zoneinfo", "select", "unicodedata", "winsound"):
@@ -96,6 +111,29 @@ def known_files(windows):
             files["PIL/.dylibs/" + name + ".dylib"] = ["pillow"]
         files["PIL/.dylibs/libz.1.3.1.zlib-ng.dylib"].append("zlib-ng")
     return {key.lower(): value for key, value in files.items()} if windows else files
+
+
+def vc_imports(relative):
+    """Allowed imports of the audited CPython and wheel files, relative to _internal."""
+    key = relative.lower()
+    if key in ("python3.dll", "base_library.zip") or key not in known_files(True):
+        return ()
+    return VC_DLLS if key == "_wmi.pyd" else VC_DLLS[:1]
+
+
+def _external_vc(root, files, copy):
+    probe = root / VC_PROBE.name
+    if copy:
+        with probe.open("xb") as stream:
+            stream.write(VC_PROBE.read_bytes())
+    if probe.is_symlink() or not probe.is_file() or probe.read_bytes() != VC_PROBE.read_bytes():
+        raise ValueError("unexpected VC prerequisite probe")
+    return {
+        "architecture": "x64", "minimum": VC_MINIMUM, "probe": probe.name,
+        "dlls": list(VC_DLLS), "download": "https://aka.ms/vc14/vc_redist.x64.exe",
+        "allowed_imports": {name: list(dlls) for name in files
+                            if (dlls := vc_imports(name.removeprefix("_internal/")))},
+    }
 
 
 def runtime_files(root, windows):
@@ -126,18 +164,16 @@ def runtime_files(root, windows):
 def _report(root, windows, *, copy):
     files = runtime_files(root, windows)
     dest = root / "licenses"
+    references = REFERENCES | WINDOWS_REFERENCES if windows else REFERENCES
     components = {}
     for name in sorted({item for row in files.values() for item in row}):
-        if name == "MSVC":
-            # No assumed right to include Microsoft terms. Keep this an explicit release blocker.
-            components[name] = {"texts": [], "source": MSVC, "review_required": True}
-            continue
         if name in PROVIDER_TEXTS:
             filename = PROVIDER_TEXTS[name]
             record = {"source": "build interpreter" if name == "CPython" else "locked wheel"}
         else:
-            url, _ = REFERENCES[name]
-            filename = f"runtime-{name}.txt"
+            url, _ = references[name]
+            filename = ("runtime-libffi-windows.txt" if windows and name == "libffi"
+                        else f"runtime-{name}.txt")
             if copy:
                 (dest / filename).write_bytes((LICENSES / filename).read_bytes())
             record = {"reference_url": url, "review_required": True}
@@ -145,10 +181,13 @@ def _report(root, windows, *, copy):
         if not path.is_file() or path.is_symlink() or not path.stat().st_size:
             raise ValueError(f"missing runtime notice: {filename}")
         checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-        if name in REFERENCES and checksum != REFERENCES[name][1]:
+        if name in references and checksum != references[name][1]:
             raise ValueError(f"runtime notice checksum mismatch: {filename}")
         components[name] = {**record, "texts": [filename], "text_sha256": checksum}
-    return {"files": files, "components": components, "distribution": "internal-preview-only"}
+    report = {"files": files, "components": components, "distribution": "internal-preview-only"}
+    if windows:
+        report["external"] = {"MSVC": _external_vc(root, files, copy)}
+    return report
 
 
 def collect(root, windows):

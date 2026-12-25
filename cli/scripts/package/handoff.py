@@ -28,6 +28,7 @@ PREFLIGHT_CODES = {
     73: "preflight_junction_failed",
     74: "preflight_toolchain_failed",
     75: "preflight_shell_failed",
+    76: "preflight_vc_failed",
 }
 PHASES = {"waiting_windows", "windows_failed", "waiting_mac", "mac_failed", "matched"}
 

@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import tomllib
 
+import python_source
 import runtime_notices
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +24,14 @@ NOTICE_NAMES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE", "NOTICE", "COPYRIG
 GCC = "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/"
 MINGW = "https://raw.githubusercontent.com/mingw-w64/mingw-w64/v14.0.0/"
 COMMON_TEXTS = {
+    "SCMLpp-MIT.txt": (
+        runtime_notices.RAW + "qaze/scml-pp/57d49584d7d4b3687ef27154fe6d9df1321ee721/LICENSE.txt",
+        "1b5e9b30f1915acff39a2c743cfa92752c230d01d667805f4811b72d841069da",
+    ),
+    "COPYRIGHT-library.html": (
+        "https://static.rust-lang.org/dist/channel-rust-1.99.0.toml",
+        "5647be074c8edf7339fd863055923a8fc80bc5610a8d4661ec3b767b9d392c27",
+    ),
     "MPL-2.0.txt": (
         "https://www.mozilla.org/media/MPL/2.0/index.815ca599c9df.txt",
         "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
@@ -33,6 +42,10 @@ COMMON_TEXTS = {
     ),
 }
 WINDOWS_TEXTS = {
+    "MinGW-runtime.txt": (
+        MINGW + "COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt",
+        "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f",
+    ),
     "GCC-Runtime-3.1.txt": (
         GCC + "COPYING.RUNTIME",
         "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
@@ -147,22 +160,97 @@ def rust_notices(dest, windows):
     return {"target": target, "crates": records}
 
 
-def build_inputs(dest, windows):
+def input_files(windows):
     scml = CLI / "native/scml"
     ktech = CLI / "scripts/ktech"
     wheels = "requirements-windows.txt" if windows else "requirements-macos.txt"
     inputs = [
-        scml / "upstream.lock.json", scml / "upstream.sha256", *scml.glob("*.patch"),
-        *ktech.glob("*.patch"), HERE / wheels,
+        scml / "upstream.lock.json", scml / "upstream.sha256", scml / "filtered.sha256", *scml.glob("*.patch"),
+        *ktech.glob("*.patch"), HERE / wheels, python_source.LOCK,
         CRATE / "Cargo.toml", CRATE / "rust-toolchain.toml",
     ]
     if windows:
         inputs.extend((ktech / "windows-sources.lock.json", ktech / "imagemagick-windows.py"))
+    yield "fullmoon-dst-Cargo.lock", CRATE / "Cargo.lock"
     for path in inputs:
-        folder = dest / "inputs" / path.parent.name
-        folder.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(path, folder / path.name)
-    shutil.copyfile(CRATE / "Cargo.lock", dest / "fullmoon-dst-Cargo.lock")
+        yield f"inputs/{path.parent.name}/{path.name}", path
+
+
+def build_inputs(dest, windows):
+    for name, path in input_files(windows):
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+
+
+def verify_copies(dest, windows):
+    for name, path in input_files(windows):
+        if (dest / name).read_bytes() != path.read_bytes():
+            raise ValueError(f"changed build input: {name}")
+    license_key = "LICENSE.txt" if windows else "lib/python3.13/LICENSE.txt"
+    digest = hashlib.sha256((dest / "Python.txt").read_bytes()).hexdigest()
+    if digest != python_source.locked(windows)["files"][license_key]:
+        raise ValueError("CPython license mismatch")
+
+
+def source_metadata(windows):
+    """These lock files are independent of the generated archive manifest."""
+    native = json.loads((CLI / "scripts/ktech/windows-sources.lock.json").read_bytes())["sources"]
+    sampler = json.loads((CLI / "native/scml/upstream.lock.json").read_bytes())
+    python = python_source.locked(windows)
+    return {
+        "native_sources": {name + ".tar.gz": item["sha256"] for name, item in native.items()
+                           if windows or name != "zlib"},
+        "sampler": sampler["commit"], "python": python["version"], "python_source": python,
+    }
+
+
+def verify_inputs(dest, report, manifest, windows):
+    for name, value in source_metadata(windows).items():
+        if manifest.get(name) != value:
+            raise ValueError(f"incorrect package source: {name}")
+    expected = COMMON_TEXTS | (WINDOWS_TEXTS if windows else {})
+    if set(report) != set(expected):
+        raise ValueError("unexpected upstream notice set")
+    for name, (url, checksum) in expected.items():
+        if (report[name] != {"url": url, "sha256": checksum}
+                or hashlib.sha256((dest / name).read_bytes()).hexdigest() != checksum):
+            raise ValueError(f"upstream notice mismatch: {name}")
+
+
+def check_texts(dest, names):
+    if not isinstance(names, list) or not names:
+        raise ValueError("missing component notice")
+    for name in names:
+        path = dest / name
+        if (not path.resolve().is_relative_to(dest.resolve()) or path.is_symlink()
+                or not path.is_file() or not path.stat().st_size):
+            raise ValueError(f"missing or redirected notice: {name}")
+
+
+def verify_components(dest, report, windows):
+    target = "x86_64-pc-windows-gnu" if windows else "aarch64-apple-darwin"
+    rust = report["rust"]
+    if rust.get("target") != target or not rust.get("crates"):
+        raise ValueError("missing Rust inventory")
+    packages = tomllib.loads((CRATE / "Cargo.lock").read_text(encoding="utf-8"))["package"]
+    lock = {(p["name"], p["version"]): p["checksum"] for p in packages if p.get("source") == REGISTRY}
+    seen = set()
+    for row in rust["crates"]:
+        key = row["name"], row["version"]
+        if key in seen or key not in lock or row["sha256"] != lock[key]:
+            raise ValueError("Rust crate differs from lock")
+        seen.add(key)
+        check_texts(dest, row["texts"])
+    if not {"full_moon", "full_moon_derive"} <= {key[0] for key in seen}:
+        raise ValueError("missing Full Moon sources")
+    for name in RUNTIME_WHEELS:
+        check_texts(dest, report["wheels"][name])
+    for name in ("LICENSE", "NOTICE"):
+        if (dest / f"dst-toolbox-{name}.txt").read_bytes() != (CLI.parent / name).read_bytes():
+            raise ValueError(f"changed project {name}")
+    if (dest / "Klei.txt").read_bytes() != (CLI / "licenses/Klei.txt").read_bytes():
+        raise ValueError("unexpected Klei notice")
 
 
 def collect(dest, windows):

@@ -1,6 +1,10 @@
 # DST Toolbox · Windows x64 本地验证版
 
-保留解压后的完整目录。请先在归档所在目录核对 SHA256SUMS，再进入程序目录执行以下命令；目标文件和目录必须尚不存在。
+保留解压后的完整目录。内置 Python 和四个后端。需提前安装 x64 VC++ v14 运行库，本包不携带 VC DLL 或安装程序。
+
+校验并解压后，在 64 位 Windows PowerShell 或 PowerShell 7 中执行随包的 `check-vc.ps1`。它只读检查系统目录的 `VCRUNTIME140.dll` 和 `VCRUNTIME140_1.dll`，要求 AMD64 且文件版本至少为本版验证基线 14.44.35211.0。退出码 0 表示预检通过，2 表示停止。若返回 `vc_missing` 或 `vc_outdated`，可按[微软官方指引](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170)安装或更新 x64 运行库后重试。脚本离线运行，不安装、不下载、不修改系统设置。若架构不符、无法读取或策略阻止脚本，停止并记录提示。无需安装编译器。
+
+请先在归档所在目录核对 SHA256SUMS，再进入程序目录执行以下命令；目标文件和目录必须尚不存在。
 
 ```powershell
 $zip = Get-ChildItem -Filter *.zip | Select-Object -First 1
@@ -8,6 +12,8 @@ $expected = ((Get-Content .\SHA256SUMS -Raw) -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash -ne $expected) { throw "Checksum mismatch" }
 Expand-Archive -LiteralPath $zip.FullName -DestinationPath .
 cd .\dst-toolbox
+powershell.exe -NoProfile -NonInteractive -File .\check-vc.ps1
+if ($LASTEXITCODE -ne 0) { throw "VC runtime check failed" }
 .\dst-toolbox.exe --json --version
 .\dst-toolbox.exe --json capabilities
 .\dst-toolbox.exe --json doctor --for assets.audit

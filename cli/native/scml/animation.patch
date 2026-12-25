@@ -1,5 +1,5 @@
---- a/upstream/src/app/scml/main.cpp
-+++ b/upstream/src/app/scml/main.cpp
+--- a/sampler.inc
++++ b/sampler.inc
 @@ -656,19 +656,10 @@
  {
  	start_key = 0;

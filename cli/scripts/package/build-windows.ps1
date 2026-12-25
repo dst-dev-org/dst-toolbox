@@ -6,7 +6,7 @@ Build, test and package the Windows x64 CLI in a new directory.
 Use -NativeRun to reuse a trusted ktech, krane and SCML build of this revision.
 The Lua parser, locked Python environment and runtime are always built afresh.
 .PARAMETER PreflightOnly
-Check directory operations, the real uv environment and junction support. The probe directory is
+Check directory operations, uv, external x64 Visual C++ runtime and junction support. The probe directory is
 kept. Choose a different new path for the full build.
 #>
 [CmdletBinding()]
@@ -78,7 +78,7 @@ try {
     $env:PYTHONUTF8 = '1'
     $env:PYTHONDONTWRITEBYTECODE = '1'
     $env:PYINSTALLER_CONFIG_DIR = Join-Path $Run 'pyinstaller'
-    $envDir = Join-Path $Run 'env'
+    $envDir = Join-Path $Run $(if ($PreflightOnly) { 'env' } else { 'bootstrap' })
     $venvPython = Join-Path $envDir 'Scripts\python.exe'
     try {
         if (-not $Uv) { $Uv = (Get-Command uv.exe).Source }
@@ -89,6 +89,15 @@ try {
     } catch {
         [Console]::Error.WriteLine("preflight_uv_failed: $($_.Exception.Message)")
         exit 72
+    }
+    # A missing external prerequisite must not publish a failed build to the peer.
+    & (Join-Path $PSScriptRoot 'check-vc.ps1')
+    if ($LASTEXITCODE -ne 0) { exit 76 }
+    if (-not $PreflightOnly) {
+        Invoke-Checked $venvPython @('-I', (Join-Path $PSScriptRoot 'python_source.py'), $Run)
+        $envDir = Join-Path $Run 'env'
+        Invoke-Checked $Uv @('venv', '--python', (Join-Path $Run 'interpreter/python/python.exe'), $envDir)
+        $venvPython = Join-Path $envDir 'Scripts/python.exe'
     }
     try {
         & (Join-Path $PSScriptRoot 'check-junction.ps1') -Root $tmp -Python $venvPython

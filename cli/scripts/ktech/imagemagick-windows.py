@@ -9,7 +9,10 @@ def header(root):
     root = Path(root).resolve()
     xml = (root / "config" / "thresholds.xml").read_bytes()
     lines = xml.splitlines()
-    output = [b"static const char *const", b"  BuiltinMap="]
+    output = [
+        b"/* Modified by DST Wiki contributors, 2026-12-25: generate static Windows thresholds. */",
+        b"static const char *const", b"  BuiltinMap=",
+    ]
     for index, line in enumerate(lines):
         escaped = line.replace(b"\\", b"\\\\").replace(b'"', b'\\"')
         suffix = b";" if index == len(lines) - 1 else b""

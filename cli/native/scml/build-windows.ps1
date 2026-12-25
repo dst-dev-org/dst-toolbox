@@ -43,26 +43,12 @@ Invoke-InBuildEnvironment {
     $env:TMPDIR = $env:TEMP
     $env:PATH = "$mingwBin;$env:PATH"
 
-    foreach ($file in 'stage.cpp', 'CMakeLists.txt', 'sampler.patch', 'bbox-control.patch', 'animation.patch') {
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $sampler $file) -Force
-    }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\scripts\package\apply_patch.py') -Destination (Join-Path $sampler 'apply_patch.py') -Force
     & $Python (Join-Path $PSScriptRoot 'fetch.py') (Join-Path $sampler 'upstream')
     if ($LASTEXITCODE -ne 0) { throw 'Fetching locked ds_mod_tools files failed.' }
-    foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'upstream.sha256')) {
-        if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Invalid upstream.sha256 line.' }
-        $expected = $Matches[1]; $relative = $Matches[2]
-        $path = Join-Path $sampler ($relative.Replace('/', '\'))
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing locked file: $relative" }
-        $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actual -ne $expected) { throw "SHA-256 mismatch for $relative" }
-    }
-    Write-Host 'Verified 16 locked ds_mod_tools files.'
-    & $Python (Join-Path $sampler 'apply_patch.py') $sampler (Join-Path $PSScriptRoot 'animation.patch')
-    if ($LASTEXITCODE -ne 0) { throw 'Applying animation.patch failed.' }
     $cmakeArgs = @(
         "-DCMAKE_CXX_FLAGS=-ffile-prefix-map=$Run=winbuild",
-        '-S', $sampler, '-B', (Join-Path $Run 'scml-build'), '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+        '-S', $PSScriptRoot, '-B', (Join-Path $Run 'scml-build'), '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
+        "-DDST_SCML_UPSTREAM=$(Join-Path $sampler 'upstream')",
         "-DCMAKE_C_COMPILER=$mingwBin\gcc.exe", "-DCMAKE_CXX_COMPILER=$mingwBin\g++.exe",
         "-DCMAKE_MAKE_PROGRAM=$Ninja", '-DCMAKE_EXE_LINKER_FLAGS=-static', "-DPython3_EXECUTABLE=$Python"
     )

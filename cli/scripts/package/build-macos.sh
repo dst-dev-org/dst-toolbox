@@ -35,13 +35,15 @@ unset PYTHONHOME PYTHONPATH PYTHONOPTIMIZE PYTHONUSERBASE VIRTUAL_ENV
 export MACOSX_DEPLOYMENT_TARGET=11.0 TMPDIR="$run/tmp" UV_CACHE_DIR="$run/cache"
 export UV_NO_CONFIG=1 PYTHONDONTWRITEBYTECODE=1 PYINSTALLER_CONFIG_DIR="$run/pyinstaller"
 uv="${UV:-uv}"
-python="$run/env/bin/python"
-"$uv" venv --python "${PYTHON:-python3.13}" "$run/env" &&
+bootstrap="$run/bootstrap"
+if [[ $# == 2 ]]; then bootstrap="$run/env"; fi
+python="$bootstrap/bin/python"
+"$uv" venv --python "${PYTHON:-python3.13}" "$bootstrap" &&
   "$python" -I -c '
 import os, platform, sys
 sys.exit(sys.version_info[:2] != (3, 13) or platform.machine() != "arm64"
          or not os.path.samefile(sys.prefix, sys.argv[1]))
-' "$run/env" || {
+' "$bootstrap" || {
     echo "preflight_uv_failed: Cannot create or launch the Python 3.13 arm64 environment" >&2
     exit 72
   }
@@ -58,6 +60,9 @@ SDKROOT="$(xcrun --show-sdk-path)"
 [[ -d "$SDKROOT" ]] || { echo "Invalid macOS SDK" >&2; exit 1; }
 export SDKROOT
 mkdir "$run/backend"
+"$python" -I "$here/python_source.py" "$run"
+"$uv" venv --python "$run/interpreter/python/bin/python3.13" "$run/env"
+python="$run/env/bin/python"
 "$uv" pip install --python "$python" --only-binary :all: --require-hashes -r "$here/requirements-macos.txt"
 
 cd "$here/../.."

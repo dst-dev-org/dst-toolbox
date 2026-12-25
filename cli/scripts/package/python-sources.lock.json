@@ -1,0 +1,22 @@
+{
+  "macos-arm64": {
+    "version": "3.13.18",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.13.18%2B20261201-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "sha256": "268742d897c489ab565f7d6d00079ddf27cf5960abae4901dfb9abe51a774474",
+    "files": {
+      "bin/python3.13": "d0a1d09729f94e133f3432e3b4d64ab562e149735c7c07a95ba5b0aa4ca9fb76",
+      "lib/libpython3.13.dylib": "a51046b92f3b67189164659e5a4579e77ebe286b98b6532f15d9bb6eea51204a",
+      "lib/python3.13/LICENSE.txt": "78b12c3a81360b357002334f0e70ea0e92eebf7a9b358805c03c48484945f3bb"
+    }
+  },
+  "windows-x64": {
+    "version": "3.13.14",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-3.13.14%2B20260728-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+    "sha256": "a091ab914f2b7d2dbc52e9cf4a225190f72709fc79a64ec44bc61ca4d2908a64",
+    "files": {
+      "python.exe": "081786173866d86cda1b06aa671848217fa0d635edb6dcd2218644466f4229cd",
+      "python313.dll": "d1bb95d81550a7008c1676497e05edadabbf90da372b64e22cf0aac618f5b45d",
+      "LICENSE.txt": "76900732e5f075b725f754000ad5cab1b2cf89e355c1570138476956b6413cd3"
+    }
+  }
+}
