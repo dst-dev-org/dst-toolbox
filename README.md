@@ -6,7 +6,9 @@
 
 ## 统一 CLI
 
-[0.6.0 变更记录](CHANGELOG.md)列出本版范围与验收边界。构建脚本生成的 `local-preview` 目录包仅供内部验证，分发条件见 [NOTICE](NOTICE)。源码快照不带编译好的后端。
+[下载 v0.6.0](https://github.com/dst-dev-org/dst-toolbox/releases/tag/v0.6.0) · [安装与卸载](cli/install/README.md) · [变更记录](CHANGELOG.md) · [第三方声明](NOTICE)
+
+在发行页下载本机平台的运行包、安装脚本和 `SHA256SUMS`，放在同一目录。GitHub 的 Source code 快照不带可执行程序。需要重建时下载 `dst-toolbox-0.6.0-source.zip`。
 
 已有可信运行包时，按[一条命令安装、更新、回退与卸载](cli/install/README.md)操作。macOS arm64 和 Windows x64 均可按用户安装，无需 Python 或编译工具。两个 Skill 可分别发现默认安装，卸载后仍可独立使用。
 

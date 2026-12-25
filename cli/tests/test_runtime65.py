@@ -1,4 +1,4 @@
-"""Check notice coverage against unpacked preview files, independent of the build OS."""
+"""Check notice coverage against unpacked files, independent of the build OS."""
 
 import json
 from pathlib import Path
@@ -63,6 +63,29 @@ class RuntimeNotices(unittest.TestCase):
         (self.root / "check-vc.ps1").write_text("exit 0")
         with self.assertRaisesRegex(ValueError, "probe"):
             runtime.verify(self.root, self.manifest, True)
+
+    def test_release_requires_matching_readme_and_notice_channel(self):
+        self.write(self.lib / "libpython3.13.dylib")
+        self.manifest["channel"] = "release"
+        report = runtime.collect(self.root, False, channel="release")
+        self.assertEqual(report["distribution"], "release")
+        self.assertTrue(report["components"]["Expat"]["review_required"])
+        self.write_report(report)
+        guide = self.root / "README.md"
+        guide.write_bytes(runtime.RELEASE_GUIDE.read_bytes())
+        runtime.verify(self.root, self.manifest, False)
+        self.manifest["channel"] = "local-preview"
+        with self.assertRaises(ValueError):
+            runtime.verify(self.root, self.manifest, False)
+        self.manifest["channel"] = "release"
+        guide.write_bytes(b"preview")
+        with self.assertRaisesRegex(ValueError, "README"):
+            runtime.verify(self.root, self.manifest, False)
+
+    def test_unknown_channel_is_rejected(self):
+        self.write(self.lib / "python313.dll")
+        with self.assertRaisesRegex(ValueError, "channel"):
+            runtime.collect(self.root, True, channel="candidate")
 
     def test_wrong_runtime_package_version(self):
         self.write(self.lib / "python313.dll")

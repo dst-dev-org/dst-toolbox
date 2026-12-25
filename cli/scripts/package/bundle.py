@@ -3,6 +3,7 @@
 import hashlib
 from importlib import metadata
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -232,7 +233,7 @@ def check_native(root, extra_paths=()):
             raise ValueError(f"unexpected dependency: {path.name} -> {dep}")
 
 
-def notices(run, dest):
+def notices(run, dest, channel):
     dest.mkdir()
     src = run / "src"
     for name in ("LICENSE", "NOTICE"):
@@ -255,10 +256,13 @@ def notices(run, dest):
     if python_license is None:
         raise FileNotFoundError("Python license file not found")
     shutil.copyfile(python_license, dest / "Python.txt")
-    package_notices.collect(dest, WINDOWS)
+    package_notices.collect(dest, WINDOWS, channel=channel)
 
 
 def freeze(run, output):
+    channel = os.environ.get("DST_PACKAGE_CHANNEL", "local-preview")
+    if channel not in runtime_notices.DISTRIBUTIONS:
+        raise ValueError("unknown package channel")
     if WINDOWS:
         if platform.machine().lower() not in ("amd64", "x86_64"):
             raise SystemExit("Windows x64 required")
@@ -297,9 +301,9 @@ def freeze(run, output):
             # Strip local object paths from debug records on the staged copy only.
             subprocess.run(["strip", "-S", target], check=True)
             subprocess.run(["codesign", "--force", "--sign", "-", target], check=True)
-    notices(run, root / "licenses")
+    notices(run, root / "licenses", channel)
     preview = HERE / ("PREVIEW-windows.md" if WINDOWS else "PREVIEW.md")
-    shutil.copyfile(preview, root / "README.md")
+    shutil.copyfile(runtime_notices.RELEASE_GUIDE if channel == "release" else preview, root / "README.md")
     for name in ("scml/demo.scml", "scml/rig.scml", "scml/art/body.png", "scml/art/spark.png",
                  "animation/crystal.json", "animation/swap_crystal.json", "animation/dim.png",
                  "animation/lit.png", "animation/held.png"):
@@ -312,7 +316,7 @@ def freeze(run, output):
     if not source_archives:
         raise ValueError("native source archives are missing from the run directory")
     manifest = {
-        "cli_version": __version__, "platform": PLATFORM, "channel": "local-preview",
+        "cli_version": __version__, "platform": PLATFORM, "channel": channel,
         "python": platform.python_version(), "python_source": python_source.locked(WINDOWS),
         "build_packages": {d.name.lower(): d.version for d in metadata.distributions()},
         "packages": {name: metadata.version(name) for name in package_notices.RUNTIME_WHEELS},

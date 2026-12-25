@@ -1,6 +1,13 @@
 # 用户级安装
 
-已有可信安装脚本、运行包和同目录的 `SHA256SUMS` 时，在运行包所在目录执行对应的一条命令。把脚本放在该目录，或将命令中的脚本名替换为实际路径。无需克隆项目、安装 Python 或编译。当前 `local-preview` 仅供内部验证，尚无公共下载地址。
+从 [v0.6.0 发行页](https://github.com/dst-dev-org/dst-toolbox/releases/tag/v0.6.0) 下载本机的安装脚本、运行包和 `SHA256SUMS`，保持文件原名并放在同一目录。在该目录执行对应的一条命令。无需克隆项目、安装 Python 或编译。
+
+| 平台 | 安装脚本 | 运行包 |
+|---|---|---|
+| Apple Silicon Mac | `install.sh` | `dst-toolbox-0.6.0-macos-arm64.tar.gz` |
+| Windows x64 | `install.ps1` | `dst-toolbox-0.6.0-windows-x64.zip` |
+
+本版未做 Windows 发行签名、macOS Developer ID 签名或公证。若系统策略拦截，请停止并查看系统提示。无开发环境异机首启与游戏客户端显示尚未验证。
 
 **macOS arm64** 使用系统 Bash、Perl、tar 和 curl。
 
@@ -47,6 +54,12 @@ bash install.sh --package dst-toolbox-0.6.0-macos-arm64.tar.gz
 
 自定义安装用 `--root` 或 `-Root` 传入独立目录的绝对路径，后续操作使用同一路径。可在 `~/.dst-wiki/config.json` 中添加 `toolbox_cli` 指向该目录下 `current` 内的可执行文件绝对路径。`toolbox_root` 仍表示源码仓。指定路径无效、缺少工具或动作不支持时，Skill 沿用人工流程，不自动安装。
 
+## 维护者构建
+
+默认生成 `local-preview`，仅供内部验证。准备发行候选时，先在独立构建会话设置 `export DST_PACKAGE_CHANNEL=release`（macOS）或 `$env:DST_PACKAGE_CHANNEL = 'release'`（PowerShell），再执行[完整构建](../README.md)或 Git 交接。两端使用同一提交。打包时保留所有许可复核标记，归档校验会重建运行库映射并核对发行说明。
+
+发布前核对解压后的 `manifest.json` 中 `channel=release`，以及 `licenses/components.json` 中 `runtime.distribution=release`。按[对应源码说明](../scripts/package/corresponding/README.md)准备同提交源码，结合实际链接映射和声明完成核对。仅在双端验收通过后发布，使用同一发行页提供运行包、脚本、对应源码和校验值。
+
 ## Windows 隔离验收
 
 维护者按任务指定的三个提交独立干净检出工具箱和两个 Skill，记录各自 HEAD。按 [Windows 构建与 Git 交接](../README.md) 准备 Python 3.13 和工具链。使用新的 PowerShell 7 会话，保持原有权限和执行策略，确保未设置 `DST_NATIVE_RUN`、`DST_TEST_BACKEND`、`DST_TEST_STUB` 和旧的 `DST_SCML_UPSTREAM`。
@@ -65,6 +78,16 @@ $packages = @(Get-ChildItem -LiteralPath (Join-Path $work 'build/output') -File 
 if ($packages.Count -ne 1) { throw 'Expected one Windows package' }
 $zip = $packages[0].FullName
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha) { throw 'Package mismatch' }
+if ($env:DST_PACKAGE_CHANNEL -eq 'release') {
+    $check = Join-Path $work 'release-check'
+    if (Test-Path -LiteralPath $check) { throw 'Check directory already exists' }
+    Expand-Archive -LiteralPath $zip -DestinationPath $check
+    $manifest = Get-Content -Raw -LiteralPath "$check/dst-toolbox/manifest.json" | ConvertFrom-Json
+    $components = Get-Content -Raw -LiteralPath "$check/dst-toolbox/licenses/components.json" | ConvertFrom-Json
+    if ($manifest.channel -cne 'release' -or $components.runtime.distribution -cne 'release') {
+        throw 'Expected a release package'
+    }
+}
 python -B cli/install/verify_install.py --package "$zip" --sha256 $sha --wiki "$wiki" --mod "$mod" --shell powershell
 python -B cli/install/verify_install.py --package "$zip" --sha256 $sha --wiki "$wiki" --mod "$mod" --shell pwsh
 ```

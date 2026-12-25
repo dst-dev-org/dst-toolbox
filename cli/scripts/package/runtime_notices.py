@@ -1,7 +1,7 @@
-"""Map frozen CPython and wheel binaries to notices in the local preview.
+"""Map frozen CPython and wheel binaries to notices in the archive.
 
 Reference texts don't establish binary provenance or redistribution rights.
-The preview must retain that distinction, even when every file is known.
+Keep review flags independent of the packaging channel.
 """
 
 import hashlib
@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 
 LICENSES = Path(__file__).resolve().parents[2] / "licenses"
+RELEASE_GUIDE = Path(__file__).with_name("RELEASE.md")
+DISTRIBUTIONS = {"local-preview": "internal-preview-only", "release": "release"}
 RAW = "https://raw.githubusercontent.com/"
 PBS = RAW + "astral-sh/python-build-standalone/20261201/"
 VC_MINIMUM = "14.44.35211.0"
@@ -165,7 +167,9 @@ def runtime_files(root, windows):
     return files
 
 
-def _report(root, windows, *, copy):
+def _report(root, windows, *, copy, channel):
+    if channel not in DISTRIBUTIONS:
+        raise ValueError("unknown package channel")
     files = runtime_files(root, windows)
     dest = root / "licenses"
     references = REFERENCES | WINDOWS_REFERENCES if windows else REFERENCES
@@ -188,25 +192,28 @@ def _report(root, windows, *, copy):
         if name in references and checksum != references[name][1]:
             raise ValueError(f"runtime notice checksum mismatch: {filename}")
         components[name] = {**record, "texts": [filename], "text_sha256": checksum}
-    report = {"files": files, "components": components, "distribution": "internal-preview-only"}
+    report = {"files": files, "components": components, "distribution": DISTRIBUTIONS[channel]}
     if windows:
         report["external"] = {"MSVC": _external_vc(root, files, copy)}
     return report
 
 
-def collect(root, windows):
-    return _report(root, windows, copy=True)
+def collect(root, windows, *, channel="local-preview"):
+    return _report(root, windows, copy=True, channel=channel)
 
 
 def verify(root, manifest, windows):
     """Rebuild the mapping from the extracted archive. Do not trust its declared file list."""
-    if manifest.get("channel") != "local-preview" or manifest.get("components") != "licenses/components.json":
-        raise ValueError("invalid preview notice metadata")
+    channel = manifest.get("channel")
+    if not isinstance(channel, str) or manifest.get("components") != "licenses/components.json":
+        raise ValueError("invalid package notice metadata")
     report = json.loads((root / "licenses/components.json").read_bytes())
     packages = manifest.get("packages", {})
     build = manifest.get("build_packages", {})
     if (set(packages) != set(RUNTIME_WHEELS) or set(report.get("wheels", {})) != set(packages)
             or any(not version or build.get(name) != version for name, version in packages.items())):
         raise ValueError("runtime package versions do not match the build")
-    if report.get("runtime") != _report(root, windows, copy=False):
+    if report.get("runtime") != _report(root, windows, copy=False, channel=channel):
         raise ValueError("runtime notices do not match the archive")
+    if channel == "release" and (root / "README.md").read_bytes() != RELEASE_GUIDE.read_bytes():
+        raise ValueError("incorrect release README")

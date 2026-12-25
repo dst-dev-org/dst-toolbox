@@ -257,7 +257,7 @@ def verify_components(dest, report, windows):
         raise ValueError("unexpected Klei notice")
 
 
-def collect(dest, windows):
+def collect(dest, windows, *, channel="local-preview"):
     build_inputs(dest, windows)
     report = {
         "upstream_texts": upstream_notices(dest, windows),
@@ -267,6 +267,6 @@ def collect(dest, windows):
             for package in RUNTIME_WHEELS
         },
     }
-    report["runtime"] = runtime_notices.collect(dest.parent, windows)
+    report["runtime"] = runtime_notices.collect(dest.parent, windows, channel=channel)
     (dest / "components.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",
                                           encoding="utf-8")

@@ -14,7 +14,7 @@ Copyright (c) 2026 DST Wiki contributors
 | PyYAML 6.0.3／jsonschema 4.25.1 | MIT | Python 依赖，未修改 |
 | serde_json／sha2 | MIT OR Apache-2.0 | Rust 依赖，未修改 |
 
-## 美术 CLI 和本地预览构建
+## 美术 CLI 与运行包
 
 - [Klei ds_mod_tools](https://github.com/kleientertainment/ds_mod_tools/tree/3fe0cad89848c9d0fca8a4139a0491d188497636) 自有代码按 [MIT](cli/licenses/Klei.txt) 使用。采样器调整了驱动、可见性和包围盒处理，Python 移植了图像划分和动画序列化逻辑。TinyXML 保留 Lee Thomason 的原声明。
 - 解析器的 SCMLpp 与 XML_Helpers 四个文件直接取自 [SCMLpp](https://github.com/qaze/scml-pp/tree/57d49584d7d4b3687ef27154fe6d9df1321ee721)，保留 [Jonathan Dearborn 的 MIT 声明](cli/licenses/SCMLpp-MIT.txt)。DST Wiki contributors 于 2026-12-25 移除旧 MSVC 兼容段及未用渲染器，在[构建副本](cli/native/scml/parser.patch)补充头文件和位置、枢轴属性存在性标记。构建与源码交付共用[输入锁](cli/native/scml/upstream.lock.json)和[过滤后摘要](cli/native/scml/filtered.sha256)。
@@ -26,11 +26,12 @@ Copyright (c) 2026 DST Wiki contributors
 - Pillow 13.0.0 使用 FreeType（The FreeType Project，按 FreeType License 使用）、libjpeg-turbo 和 zlib-ng 2.3.3。This software is based in part on the work of the Independent JPEG Group. 完整署名和条款见包内 `licenses/wheels/pillow/licenses/LICENSE` 和 `licenses/runtime-zlib-ng.txt`。
 - Windows CPython 配方指定的 [libffi 3.4.2](https://github.com/python/cpython-source-deps/tree/16fad4855b3d8c03b5910e405ff3a04395b39a98) 保留[上游许可](cli/licenses/runtime-libffi-windows.txt)。Windows 依赖用户系统的 x64 Visual C++ v14 运行库，运行包不附带 VC DLL 或安装程序。macOS 保留完整目录包。
 
-## 核对预览包
+## 运行包与对应源码
 
 - `licenses/components.json` 记录目标平台上 Rust 常规与构建依赖的版本、许可、源码链接和归档 SHA-256，包括未修改的 [full_moon](https://crates.io/crates/full_moon/3.0.0) 与 [full_moon_derive](https://crates.io/crates/full_moon_derive/0.11.0)。可按各条 `source` 下载原始 .crate 源码包，核对 `sha256` 后以 tar 解包。MPL-2.0 正文见 `licenses/MPL-2.0.txt`。
 - 同一清单列出许可原文来源及 PyInstaller、Pillow、defusedxml、PyYAML 的 wheel 声明。包内 `licenses/inputs/` 保留锁和补丁，`licenses/fullmoon-dst-Cargo.lock` 保留完整 Rust 锁，`manifest.json` 记录归档与文件摘要。
-- [对应源码包制作和重建说明](cli/scripts/package/corresponding/README.md)涵盖同提交项目、第三方源码、Cargo 归档、补丁和构建配方。分发时在同一下载页免费提供与运行包匹配的源码包及校验值，保留各组件原许可。预览包仅供本地验证。外发前仍要核对实际静态链接组件与工具链例外条件，以及清单中标有 `review_required` 的声明。
+- 在 [v0.6.0 发行页](https://github.com/dst-dev-org/dst-toolbox/releases/tag/v0.6.0) 免费获取 `dst-toolbox-0.6.0-source.zip` 及校验值。[制作和重建说明](cli/scripts/package/corresponding/README.md)涵盖同提交项目、第三方源码、Cargo 归档、补丁和构建配方。各组件保留原许可。
+- `local-preview` 仅供本地验证。每次分发前请按实际链接组件核对工具链例外条件，并复核标有 `review_required` 的声明。该标记区分独立取得的上游参考文本和构建输入自带的文本，发行构建保留标记。
 
 ## 不受本仓授权覆盖的内容
 
