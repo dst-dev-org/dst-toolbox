@@ -123,8 +123,9 @@ class Processes(ConversionCase):
         env = {"MAGICK_CONFIGURE_PATH": "external", "MAGICK_TEMPORARY_PATH": "external"}
         with patch.dict(os.environ, env):
             with patch.object(subprocess, "Popen", side_effect=OSError) as spawn:
-                with self.assertRaises(OSError):
+                with self.assertRaises(Problem) as error:
                     backend.invoke(Path("ktech"), self.cwd, [], 1)
+                self.assertEqual((error.exception.status, error.exception.code), (2, "backend_unavailable"))
             child = spawn.call_args.kwargs["env"]
             self.assertNotIn("MAGICK_CONFIGURE_PATH", child)
             self.assertEqual(Path(child["MAGICK_TEMPORARY_PATH"]), self.cwd)

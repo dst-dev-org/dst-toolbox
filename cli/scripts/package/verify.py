@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image, ImageChops
 
+import runtime_notices
 from bundle import (
     ARCHIVE_ROOT, ARCHIVE_SUFFIX, CLI_NAME, CLI_ROOT, PLATFORM, STEM, TOOLS, WINDOWS,
     __version__, binary_name, check_native, digest, inventory,
@@ -158,6 +159,7 @@ def verify(output, run):
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["cli_version"] == __version__ and manifest["platform"] == PLATFORM
     assert inventory(root) == (manifest["files"], manifest["links"])
+    runtime_notices.verify(root, manifest, WINDOWS)
     for path in (cli, *(root / "backend" / binary_name(name) for name in TOOLS)):
         assert path.is_file() and (WINDOWS or os.access(path, os.X_OK))
     broken = run / "broken"

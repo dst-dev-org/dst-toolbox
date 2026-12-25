@@ -13,6 +13,8 @@ import sysconfig
 import tarfile
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
+import package_notices
+
 HERE = Path(__file__).resolve().parent
 CLI_ROOT = HERE.parents[1]
 SAMPLER = CLI_ROOT / "native/scml"
@@ -21,6 +23,12 @@ from dst_toolbox import __version__
 from dst_toolbox.assets.files import is_link
 
 TOOLS = ("ktech", "krane", "klei-scml-stage", "fullmoon-dst")
+NATIVE_NOTICES = (
+    "ImageMagick/LICENSE", "ImageMagick/NOTICE", "libpng/LICENSE",
+    "ktools/LICENSE.txt", "ktools/NOTICE.txt", "ktools/lib/boost/LICENSE_1_0.txt",
+    "ktools/lib/squish/LICENSE.txt", "ktools/lib/tclap/LICENSE.txt",
+    "ktools/lib/pugixml/LICENSE.md",
+)
 SCRIPTS = CLI_ROOT.parent / "scripts"
 WINDOWS = sys.platform == "win32"
 PLATFORM = "windows-x64" if WINDOWS else "macos-arm64"
@@ -202,18 +210,11 @@ def check_native(root, extra_paths=()):
 
 
 def notices(run, dest):
-    import package_notices
-
     dest.mkdir()
     src = run / "src"
     for name in ("LICENSE", "NOTICE"):
         shutil.copyfile(CLI_ROOT.parent / name, dest / f"dst-toolbox-{name}.txt")
-    for name in (
-        "ImageMagick/LICENSE", "ImageMagick/NOTICE", "libpng/LICENSE",
-        "ktools/LICENSE.txt", "ktools/NOTICE.txt", "ktools/lib/boost/LICENSE_1_0.txt",
-        "ktools/lib/squish/LICENSE.txt", "ktools/lib/tclap/LICENSE.txt",
-        "ktools/lib/pugixml/LICENSE.md",
-    ):
+    for name in NATIVE_NOTICES:
         shutil.copyfile(src / name, dest / name.replace("/", "-"))
     if (src / "zlib/LICENSE").is_file():
         shutil.copyfile(src / "zlib/LICENSE", dest / "zlib-LICENSE")
@@ -287,7 +288,8 @@ def freeze(run, output):
     manifest = {
         "cli_version": __version__, "platform": PLATFORM, "channel": "local-preview",
         "python": platform.python_version(),
-        "packages": {d.name: d.version for d in metadata.distributions()},
+        "build_packages": {d.name.lower(): d.version for d in metadata.distributions()},
+        "packages": {name: metadata.version(name) for name in package_notices.RUNTIME_WHEELS},
         "native_sources": {f.name: digest(f) for f in source_archives},
         "sampler": json.loads((SAMPLER / "upstream.lock.json").read_text(encoding="utf-8"))["commit"],
         "components": "licenses/components.json",

@@ -4,6 +4,7 @@ import ctypes
 from ctypes import wintypes
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import unittest
@@ -41,7 +42,7 @@ class WindowsLinks(unittest.TestCase):
         make_directory_link(self.link, self.actual)
 
     def test_junction_is_rejected_as_input_and_output_parent(self):
-        self.assertTrue(self.link.is_junction())
+        self.assertTrue(self.link.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
         self.assertTrue(files.is_link(self.link))
         with self.assertRaises(Problem) as caught:
             atlas_manifest.sources(self.link)
@@ -50,6 +51,15 @@ class WindowsLinks(unittest.TestCase):
             with files.staging(self.link / "new.tex"):
                 pass
         self.assertEqual(caught.exception.code, "output_unavailable")
+        self.assertFalse((self.actual / "new.tex").exists())
+
+    def test_parent_components_before_junction(self):
+        parent = self.root / "missing" / ".." / self.link.name
+        with self.assertRaises(Problem) as caught:
+            files.read_bytes(parent / "keep.bin")
+        self.assertEqual(caught.exception.code, "unsafe_path")
+        with self.assertRaises(Problem), files.staging(parent / "new.tex"):
+            self.fail("unexpected staging")
         self.assertFalse((self.actual / "new.tex").exists())
 
     def test_nested_junction_child_is_rejected(self):
@@ -72,6 +82,14 @@ class WindowsProcesses(unittest.TestCase):
         self.exe = self.fake / "ktech.exe"
         self.parent_pid = self.root / "parent.pid"
         self.child_pid = self.root / "child.pid"
+
+    def test_doctor_checks_external_format_without_running_it(self):
+        from dst_toolbox.cli import requirements
+        self.assertEqual(requirements("assets.tex.pack", self.fake), self.exe)
+        self.exe.write_bytes(b"not a PE")
+        with self.assertRaises(Problem) as caught:
+            requirements("assets.tex.pack", self.fake)
+        self.assertEqual(caught.exception.code, "backend_unavailable")
 
     def environment(self, mode):
         return stub_env(

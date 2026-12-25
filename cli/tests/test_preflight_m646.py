@@ -16,6 +16,19 @@ sys.path.insert(0, str(PACKAGE))
 import handoff
 
 
+def windows_make_shell():
+    # Use the same Git for Windows layout as the build, including Program Files.
+    shell = subprocess.check_output(
+        ["pwsh", "-NoProfile", "-NonInteractive", "-Command",
+         "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (./resolve-git-shell.ps1).Shell"],
+        cwd=KTECH, timeout=15).decode("utf-8").strip()
+    mingw = os.environ.get("MINGW_ROOT")
+    make = Path(mingw) / "bin/mingw32-make.exe" if mingw else shutil.which("mingw32-make.exe")
+    if not make or not shell:
+        raise RuntimeError("Git sh.exe and MinGW Make required")
+    return make, Path(shell)
+
+
 class WindowsPreflight(unittest.TestCase):
     def test_local_diagnostics_do_not_publish_failures(self):
         for status, code in ((73, "preflight_junction_failed"), (74, "preflight_toolchain_failed"),
@@ -38,16 +51,7 @@ class WindowsPreflight(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="Git test ") as root:
             base = Path(root).resolve()
             if os.name == "nt":
-                # Standalone tests may have only GIT_BASH and MINGW_ROOT set.
-                git = os.environ.get("GIT_BASH")
-                mingw = os.environ.get("MINGW_ROOT")
-                make = (Path(mingw) / "bin/mingw32-make.exe" if mingw
-                        else shutil.which("mingw32-make.exe"))
-                shell = (Path(git).parents[1] / "usr/bin/sh.exe" if git else None)
-                if not shell or not shell.is_file():
-                    shell = shutil.which("sh.exe")
-                self.assertTrue(make and shell, "Git sh.exe and MinGW Make required")
-                expected = Path(shell)
+                make, expected = windows_make_shell()
             else:
                 make = "make"
                 expected = base / "Git" / "sh.exe"
@@ -67,37 +71,43 @@ class WindowsPreflight(unittest.TestCase):
                     if first == other:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn(b"shadowed", result.stderr)
-                        self.assertFalse(probe.exists())
                     else:
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertIn(b"git_shell_ok", result.stdout)
                         self.assertIn(b"git_libtool_ok", result.stdout)
                         self.assertIn(b"LIBTOOL=sh.exe $(top_builddir)/libtool", result.stdout.splitlines())
+                    self.assertFalse(probe.exists())
 
-    @unittest.skipUnless(sys.platform == "darwin", "exercise the make recipe with a Bash fixture")
+    @unittest.skipUnless(sys.platform == "darwin" or os.name == "nt", "requires Bash and Make")
     def test_recipe_verifies_actual_shell_with_spaces(self):
         with tempfile.TemporaryDirectory(prefix="Git test ") as root:
             cwd = Path(root)
-            shell = cwd / "sh.exe"
-            shell.symlink_to("/bin/bash")
-            env = dict(os.environ, PATH=root + os.pathsep + os.environ["PATH"])
+            if os.name == "nt":
+                make, shell = windows_make_shell()
+            else:
+                make = "make"
+                shell = cwd / "sh.exe"
+                shell.symlink_to("/bin/bash")
+            env = dict(os.environ, PATH=str(shell.parent) + os.pathsep + os.environ["PATH"])
             # POSIX Make doesn't canonicalize SHELL as MinGW does. Reproduce
             # the unquoted expansion only in the nested libtool command.
             good = "LIBTOOL=sh.exe $(top_builddir)/libtool"
             broken = "LIBTOOL=$(DST_EXPECTED_SH) $(top_builddir)/libtool"
-            for name, expected, arg, success in (
-                ("valid", str(shell), good, True),
-                ("wrong-shell", "/usr/bin/false", good, False),
-                ("split-path", str(shell), broken, False),
-                ("wrong-inner", str(shell), "LIBTOOL=/usr/bin/false", False),
-            ):
+            cases = [
+                ("valid", shell.as_posix(), good, True),
+                ("wrong-shell", "missing-shell.exe", good, False),
+                ("wrong-inner", shell.as_posix(), "LIBTOOL=sh.exe ./missing-libtool", False),
+            ]
+            if os.name != "nt" and " " in str(shell):
+                cases.append(("split-path", shell.as_posix(), broken, False))
+            for name, expected, arg, success in cases:
                 work = cwd / name
                 work.mkdir()
                 env["DST_EXPECTED_SH"] = expected
-                result = subprocess.run(["make", "-f", KTECH / "check-shell.mk", "SHELL=sh.exe", arg],
+                result = subprocess.run([make, "-f", KTECH / "check-shell.mk", "SHELL=sh.exe", arg],
                                         cwd=work, capture_output=True, env=env, timeout=10)
                 self.assertEqual(result.returncode == 0, success, (name, result.stderr))
-                if name == "split-path":
+                if name in {"split-path", "wrong-inner"}:
                     self.assertIn(b"git_shell_ok", result.stdout)
                     self.assertNotIn(b"git_libtool_ok", result.stdout)
 
@@ -112,3 +122,17 @@ class WindowsPreflight(unittest.TestCase):
                 self.assertIn(f"junction_{host}=ok".encode(), result.stdout)
                 self.assertRegex(result.stdout, rf"integrity_{host}=(S-1-16-[0-9]+|unknown)".encode())
             self.assertFalse(list(Path(root).iterdir()))
+
+    @unittest.skipUnless(os.name == "nt", "actual Windows Junction preflight")
+    def test_junction_failure_removes_targets_and_keeps_existing_files(self):
+        with tempfile.TemporaryDirectory(prefix="预检 ") as root:
+            paths = [Path(root) / f"{host}-junction" for host in ("pwsh", "python")]
+            for path in paths:
+                path.write_bytes(b"keep")
+            result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File",
+                                     PACKAGE / "check-junction.ps1", "-Root", root, "-Python", sys.executable],
+                                    capture_output=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertCountEqual(Path(root).iterdir(), paths)
+            for path in paths:
+                self.assertEqual(path.read_bytes(), b"keep")

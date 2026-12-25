@@ -104,11 +104,15 @@ def snapshot(revision, work, *, create):
     return src / "cli"
 
 
-def build(work, cli, host):
+def build(work, cli, host, revision=None):
     env = os.environ.copy()
     for name in ("DST_NATIVE_RUN", "DST_TEST_BACKEND", "DST_TEST_STUB", "PYTHONOPTIMIZE"):
         env.pop(name, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env.pop("DST_HANDOFF_SOURCE", None)
+    if host == "windows" and revision:
+        tree = git("rev-parse", revision + "^{tree}").decode().strip()
+        env["DST_HANDOFF_SOURCE"] = f"{revision} {tree}"
     command = (["pwsh", "-NoProfile", "-NonInteractive", "-File", "scripts/package/build-windows.ps1", "-Run"]
                if host == "windows" else ["bash", "scripts/package/build-macos.sh"])
     log = work / "build.log"
@@ -117,24 +121,27 @@ def build(work, cli, host):
             status = backend.invoke(Path(command[0]), cli, [*command[1:], str(work / "build")], 3600,
                                     stdout=stream, stderr=subprocess.STDOUT, env=env)
         except Problem as exc:
+            if exc.code in {"backend_job_unavailable", "backend_unavailable"}:
+                raise Failure(exc.code) from None
             raise Failure("build_timeout" if exc.code == "backend_timeout" else "build_failed") from None
     if status:
         raise Failure(PREFLIGHT_CODES.get(status, "build_failed"))
 
 
 # Only failures from an actual run may advance a remote task.
-RUN_FAILURES = {"build_failed", "build_timeout", "selftest_failed", "selftest_timeout"}
+RUN_FAILURES = {"build_failed", "build_timeout", "selftest_failed", "selftest_timeout", "invalid_selftest"}
 FAILURES = RUN_FAILURES | {
     "preflight_directory_failed", "preflight_uv_failed", "invalid_work_path",
     "revision_mismatch", "source_mismatch", "incomplete_verification", "missing_archive",
     "archive_mismatch", "manifest_mismatch", "runtime_mismatch", "incomplete_qa",
-    "invalid_selftest", "sample_mismatch", "invalid_sample", "exchange_size", "invalid_exchange",
+    "sample_mismatch", "invalid_sample", "exchange_size", "invalid_exchange",
     "missing_receipt", "receipt_mismatch", "mac_archive_mismatch", "git_failed", "local_error",
 }
 
 
 def validate_task(task, files):
-    phase = task["phase"]
+    phase = task.get("phase")
+    require(isinstance(phase, str) and phase in PHASES, "invalid_task")
     hosts = {"mac"} if phase in ("waiting_windows", "windows_failed") else {"mac", "windows"}
     fields = {"schema", "phase", "revision", "tree"} | hosts
     if phase in ("mac_failed", "windows_failed"):
@@ -143,8 +150,9 @@ def validate_task(task, files):
     if phase == "matched":
         fields.add("reverse_checks")
         require(type(task.get("reverse_checks")) is int and task["reverse_checks"] == len(data.PEER), "invalid_summary")
-    require(set(task) == fields and phase in PHASES and type(task["schema"]) is int and task["schema"] == 1
-            and all(re.fullmatch("[0-9a-f]{40}", task[key]) for key in ("revision", "tree")), "invalid_task")
+    require(set(task) == fields and type(task["schema"]) is int and task["schema"] == 1
+            and all(isinstance(task[key], str) and re.fullmatch("[0-9a-f]{40}", task[key])
+                    for key in ("revision", "tree")), "invalid_task")
     require(set(files) == {"task.json"} | {host + ".zip" for host in hosts}, "unexpected_file")
     for host in hosts:
         summary = task[host]
@@ -152,7 +160,7 @@ def validate_task(task, files):
         required = {"archive", "verified", "exchange", "checks", "provenance"} | ({"qa"} if win else set())
         require(isinstance(summary, dict) and set(summary) == required
                 and summary["provenance"] in ("legacy", "built")
-                and re.fullmatch("[0-9a-f]{64}", summary["archive"])
+                and isinstance(summary["archive"], str) and re.fullmatch("[0-9a-f]{64}", summary["archive"])
                 and type(summary["verified"]) is int and summary["verified"] >= data.VERIFY_MIN[host]
                 and type(summary["checks"]) is int and summary["checks"] == len(data.PEER if win else data.LOCAL)
                 and (not win or (type(summary["qa"]) is int and summary["qa"] == data.QA_CALLS)), "invalid_summary")
@@ -163,6 +171,7 @@ def validate_task(task, files):
 
 def load(head):
     files = read_files(head)
+    require("task.json" in files, "invalid_task")
     task = data.decode(files["task.json"])
     validate_task(task, files)
     return task, files
@@ -188,7 +197,7 @@ def prepare(work, host, revision, reuse):
     require(work.is_dir() and not work.is_symlink(), "invalid_work_path")
     cli = snapshot(revision, work, create=not reuse)
     if not reuse:
-        build(work, cli, host)
+        build(work, cli, host, revision)
 
 
 def provenance(work, revision, archive, fresh):
@@ -206,17 +215,19 @@ def provenance(work, revision, archive, fresh):
 
 def execute(args):
     code, head = fetch()
-    task, files = load(head) if head else (None, {})
+    # A replacement names the exact parent and never consumes the old payload.
+    if args.action == "mac" and args.replace is not None:
+        require(args.replace == head, "task_active")
+        task, files = None, {}
+    else:
+        task, files = load(head) if head else (None, {})
     if args.action == "status":
         return {"integration": code, "qa": head, "task": task}
     host = "windows" if args.action == "windows" else "mac"
     require((platform.system(), platform.machine().lower()) == data.HOSTS[host], "wrong_host")
     work = (args.completed or args.work).absolute()
     if args.action == "mac":
-        if args.replace is not None:
-            require(args.replace == head, "task_active")
-        else:
-            require(not task or task["phase"] == "matched", "task_active")
+        require(not task or task["phase"] == "matched", "task_active")
         revision = args.revision or code
         require(re.fullmatch("[0-9a-f]{40}", revision), "invalid_revision")
         task = {"schema": 1, "revision": revision, "phase": "waiting_windows"}

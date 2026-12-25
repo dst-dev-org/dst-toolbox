@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$Python
 )
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $whoami = Join-Path ([Environment]::SystemDirectory) 'whoami.exe'
 $level = 'unknown'
 try {
@@ -21,19 +22,23 @@ $marker = Join-Path $target 'marker'
 $psOk = $false
 try {
     New-Item -ItemType Directory -Path $target | Out-Null
-    [IO.File]::WriteAllText($marker, 'ok')
-    $item = New-Item -ItemType Junction -Path $link -Target $target
     try {
-        if ($item.LinkType -ne 'Junction' -or [IO.File]::ReadAllText((Join-Path $link 'marker')) -cne 'ok') {
-            throw 'Junction readback failed'
+        [IO.File]::WriteAllText($marker, 'ok')
+        if (Test-Path -LiteralPath $link) { throw 'Probe path is in use' }
+        $item = New-Item -ItemType Junction -Path $link -Target $target
+        try {
+            if ($item.LinkType -ne 'Junction' -or [IO.File]::ReadAllText((Join-Path $link 'marker')) -cne 'ok') {
+                throw 'Junction readback failed'
+            }
+        } finally {
+            # Never recursively remove a directory link.
+            if ([IO.Directory]::Exists($link)) { [IO.Directory]::Delete($link) }
         }
+        if ([IO.File]::ReadAllText($marker) -cne 'ok') { throw 'Target changed' }
     } finally {
-        # Never recursively remove a directory link.
-        if ([IO.Directory]::Exists($link)) { [IO.Directory]::Delete($link) }
+        [IO.File]::Delete($marker)
+        [IO.Directory]::Delete($target)
     }
-    if ([IO.File]::ReadAllText($marker) -cne 'ok') { throw 'Target changed' }
-    [IO.File]::Delete($marker)
-    [IO.Directory]::Delete($target)
     $psOk = $true
     Write-Output 'junction_pwsh=ok'
 } catch {
@@ -58,18 +63,22 @@ target, link = root / "python-target", root / "python-junction"
 marker = target / "marker"
 try:
     target.mkdir()
-    marker.write_bytes(b"ok")
-    _winapi.CreateJunction(str(target), str(link))
     try:
-        if not link.is_junction() or (link / "marker").read_bytes() != b"ok":
-            raise OSError("Junction readback failed")
+        marker.write_bytes(b"ok")
+        if link.exists():
+            raise OSError("Probe path is in use")
+        _winapi.CreateJunction(str(target), str(link))
+        try:
+            if not link.is_junction() or (link / "marker").read_bytes() != b"ok":
+                raise OSError("Junction readback failed")
+        finally:
+            if link.is_junction():
+                link.rmdir()
+        if marker.read_bytes() != b"ok":
+            raise OSError("Target changed")
     finally:
-        if link.is_junction():
-            link.rmdir()
-    if marker.read_bytes() != b"ok":
-        raise OSError("Target changed")
-    marker.unlink()
-    target.rmdir()
+        marker.unlink(missing_ok=True)
+        target.rmdir()
 except OSError as exc:
     print("junction_python=failed error=" + str(getattr(exc, "winerror", None) or exc.errno))
     sys.exit(1)

@@ -13,22 +13,24 @@ def parse_hunk(lines, index, relative):
     old_count, new_count = int(header[2] or 1), int(header[3] or 1)
     index += 1
     changes = []
-    while index < len(lines):
+    old_left, new_left = old_count, new_count
+    # A removed Lua comment can start with "--- " in a unified diff.
+    while index < len(lines) and (old_left > 0 or new_left > 0):
         line = lines[index]
-        if line.startswith((b"@@ ", b"--- ", b"diff --git ")):
-            break
-        if not line and index == len(lines) - 1:
-            break
         if line[:1] == b"\\":
             raise SystemExit(f"no-newline marker is not supported in {relative}")
         tag, text = line[:1], line[1:]
         if tag not in (b" ", b"+", b"-"):
             raise SystemExit(f"invalid hunk body in {relative}")
+        old_left -= tag != b"+"
+        new_left -= tag != b"-"
         changes.append((tag, text))
         index += 1
-    counts = (sum(tag != b"+" for tag, _ in changes), sum(tag != b"-" for tag, _ in changes))
-    if not old_count or counts != (old_count, new_count):
+    if not old_count or old_left or new_left:
         raise SystemExit(f"hunk line count mismatch in {relative} near line {old_start}")
+    if index < len(lines) and not (lines[index].startswith((b"@@ ", b"--- ", b"diff --git "))
+                                   or (index == len(lines) - 1 and not lines[index])):
+        raise SystemExit(f"unexpected line after hunk in {relative}")
     return old_start, changes, index
 
 

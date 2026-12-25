@@ -31,6 +31,7 @@ probe="$run/tmp/write-probe"
   [[ "$(cat "$probe")" == writable ]] && mv "$probe" "$probe.moved" && rm "$probe.moved" ||
   directory_failed "Cannot write, read, rename or remove a test file"
 
+unset PYTHONHOME PYTHONPATH PYTHONOPTIMIZE PYTHONUSERBASE VIRTUAL_ENV
 export MACOSX_DEPLOYMENT_TARGET=11.0 TMPDIR="$run/tmp" UV_CACHE_DIR="$run/cache"
 export UV_NO_CONFIG=1 PYTHONDONTWRITEBYTECODE=1 PYINSTALLER_CONFIG_DIR="$run/pyinstaller"
 uv="${UV:-uv}"
@@ -53,7 +54,9 @@ fi
 trap 'exit 1' ERR
 export CMAKE="${CMAKE:-cmake}"
 "$CMAKE" --version
-export SDKROOT="$(xcrun --show-sdk-path)"
+SDKROOT="$(xcrun --show-sdk-path)"
+[[ -d "$SDKROOT" ]] || { echo "Invalid macOS SDK" >&2; exit 1; }
+export SDKROOT
 mkdir "$run/backend"
 "$uv" pip install --python "$python" --only-binary :all: --require-hashes -r "$here/requirements-macos.txt"
 

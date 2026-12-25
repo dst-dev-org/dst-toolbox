@@ -9,6 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $previousShell = $env:DST_EXPECTED_SH
+$created = $false
 try {
     # Comparing all matches with -ne would reject a harmless later PATH entry.
     $selected = Get-Command $ShellArg -CommandType Application -TotalCount 1
@@ -17,6 +18,7 @@ try {
     }
     $env:DST_EXPECTED_SH = $GitShell.Replace('\', '/')
     New-Item -ItemType Directory -Path $ProbeDir | Out-Null
+    $created = $true
     $recipe = Join-Path $PSScriptRoot 'check-shell.mk'
     # MinGW Make expands SHELL to an absolute path. Keep the nested
     # Automake command on the verified basename, even under Program Files.
@@ -33,4 +35,8 @@ try {
     return $libtoolArg
 } finally {
     $env:DST_EXPECTED_SH = $previousShell
+    if ($created) {
+        [IO.File]::Delete((Join-Path $ProbeDir 'libtool'))
+        [IO.Directory]::Delete($ProbeDir)
+    }
 }

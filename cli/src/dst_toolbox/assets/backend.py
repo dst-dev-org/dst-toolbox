@@ -119,6 +119,30 @@ def _verify(binary):
                       status=2, backend=binary.stem, available=False) from None
 
 
+def _windows_executable(binary):
+    """Bounded PE32+ header check, without launching an external tool."""
+    try:
+        with binary.open("rb") as stream:
+            dos = stream.read(64)
+            if len(dos) != 64 or dos[:2] != b"MZ":
+                return False
+            offset = int.from_bytes(dos[60:], "little")
+            if offset < 64:
+                return False
+            stream.seek(offset)
+            header = stream.read(24)
+            if len(header) != 24 or header[:6] != b"PE\0\0\x64\x86":
+                return False
+            size = int.from_bytes(header[20:22], "little")
+            flags = int.from_bytes(header[22:], "little")
+            if size < 112 or (flags & 0x2002) != 2:  # executable, not a DLL
+                return False
+            optional = stream.read(size)
+            return len(optional) == size and optional[:2] == b"\x0b\x02"
+    except OSError:
+        return False
+
+
 def resolve(root, name="ktech"):
     bundled = None
     if getattr(sys, "frozen", False):
@@ -136,6 +160,8 @@ def resolve(root, name="ktech"):
     if bundled is not None and bundled.is_dir() and bundled.samefile(binary.parent):
         binary = bundled / binary.name
         _verify(binary)
+    elif os.name == "nt" and not _windows_executable(binary):
+        raise Problem("backend_unavailable", f"{name} 需要 Windows x64 可执行文件", status=2, available=False)
     return binary
 
 
@@ -159,7 +185,12 @@ def invoke(binary, stage, args, timeout, *, stdout=subprocess.DEVNULL, stderr=su
         # Bind the process to its job while still suspended, closing the
         # create-to-assign race in which a short-lived child could escape.
         options["creationflags"] = 0x00000004 | subprocess.CREATE_NO_WINDOW  # CREATE_SUSPENDED
-    with subprocess.Popen([str(binary), *args], **options) as process:
+    try:
+        child = subprocess.Popen([str(binary), *args], **options)
+    except OSError:
+        raise Problem("backend_unavailable", "无法启动后端", status=2, backend=binary.stem,
+                      available=False) from None
+    with child as process:
         job = None
         if os.name == "nt":
             try:

@@ -16,7 +16,12 @@ from .paths import member_key
 
 def is_link(path):
     """Check each component before following it, including parents of new files."""
-    path = Path(path).absolute()
+    path = Path(path)
+    # Win32 can collapse missing parents before opening a file. Refuse
+    # ambiguous spellings before the first missing component stops lstat.
+    if sys.platform == "win32" and ".." in path.parts:
+        return True
+    path = path.absolute()
     for part in (*reversed(path.parents), path):
         try:
             info = part.lstat()
@@ -56,14 +61,18 @@ def read_bytes(path, maximum=64 * 1024 * 1024):
 @contextmanager
 def staging(target):
     flat_name(target.name)
-    if is_link(target.parent):
-        raise Problem("output_unavailable", "输出目录不能经过链接", status=2)
+    _check_output_parent(target)
     if os.path.lexists(target):
         raise Problem("output_exists", "目标已存在，请指定新路径", status=2)
     if not target.parent.is_dir():
         raise Problem("output_unavailable", "请指定已有的普通父目录", status=2)
     with tempfile.TemporaryDirectory(prefix=".dst-", dir=target.parent) as root:
         yield Path(root)
+
+
+def _check_output_parent(target):
+    if is_link(target.parent):
+        raise Problem("output_unavailable", "输出目录不能经过链接", status=2)
 
 
 def rename_new(source, target):
@@ -92,6 +101,7 @@ def rename_new(source, target):
 
 
 def publish(source, target):
+    _check_output_parent(target)
     paths = sorted(source.iterdir()) if source.is_dir() else [source]
     artifacts = []
     for path in paths:

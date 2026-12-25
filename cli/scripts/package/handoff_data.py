@@ -172,12 +172,17 @@ def run(work, host, peer=None):
                 errors.write(result.stderr)
         require(not result.returncode and not result.stderr and result.stdout.count(b"\n") == 1,
                 "selftest_failed")
-        doc = decode(result.stdout)
-        require(doc["passed"] is True and doc["code"] == "ok" and doc["command"] == "selftest"
-                and doc["report_version"] == 1, "invalid_selftest")
-        report = doc["data"]
-        validate(report, host, peer is not None)
-        summary["checks"] = len(report["checks"])
-        if host == "mac" and peer:
-            return summary, None
-        return summary, exchange(base / "local", report, host)
+        # Only the running tool's response and generated samples belong to
+        # this failure class. Local receipts and incoming samples stay local.
+        try:
+            doc = decode(result.stdout)
+            require(doc.get("passed") is True and doc.get("code") == "ok" and doc.get("command") == "selftest"
+                    and doc.get("report_version") == 1, "invalid_selftest")
+            report = doc.get("data")
+            validate(report, host, peer is not None)
+            summary["checks"] = len(report["checks"])
+            if host == "mac" and peer:
+                return summary, None
+            return summary, exchange(base / "local", report, host)
+        except Failure as exc:
+            raise Failure("invalid_selftest") from exc

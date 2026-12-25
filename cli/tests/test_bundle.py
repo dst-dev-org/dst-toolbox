@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import shutil
 from pathlib import Path
 import sys
 import tempfile
@@ -20,6 +21,7 @@ class Bundle(unittest.TestCase):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.folder = self.base / "backend"
         self.folder.mkdir()
+        self.python = sys.executable
         self.enterContext(patch.object(sys, "executable", str(self.base / "dst-toolbox")))
         self.enterContext(patch.object(sys, "frozen", True, create=True))
         self.manifest = self.base / "manifest.json"
@@ -55,6 +57,9 @@ class Bundle(unittest.TestCase):
         file = external / Path(next(iter(self.files))).name
         file.write_bytes(b"custom")
         file.chmod(0o755)
+        if WINDOWS:
+            self.rejects("backend_unavailable", external)
+            shutil.copyfile(self.python, file)
         self.assertEqual(backend.resolve(external), file)
         with patch.object(sys, "frozen", False):
             self.rejects("backend_required", None)

@@ -31,32 +31,31 @@ if (-not $Gxx) {
 }
 if (-not $Gxx -or -not (Test-Path -LiteralPath $Gxx -PathType Leaf)) { throw 'Pass -Gxx or set MINGW_ROOT to the WinLibs MinGW-w64 toolchain.' }
 $Gxx = (Resolve-Path -LiteralPath $Gxx).Path
-if (-not $Stub) {
-    $Stub = Join-Path (Split-Path $Backend -Parent) "tests-stub\$([guid]::NewGuid().ToString('N')).exe"
-}
+$tmp = Join-Path (Split-Path $Backend -Parent) 'tmp'
+$privateStub = -not $Stub
+if ($privateStub) { $Stub = Join-Path $tmp "stub-$([guid]::NewGuid().ToString('N')).exe" }
 $Stub = [IO.Path]::GetFullPath($Stub)
 if ((Test-Path -LiteralPath $Stub) -or (Split-Path $Stub -Parent) -eq $Backend) {
     throw 'Use a new stub file outside the backend directory.'
 }
 New-Item -ItemType Directory -Force -Path (Split-Path $Stub -Parent) | Out-Null
-$tmp = Join-Path (Split-Path $Backend -Parent) 'tmp'
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-$env:TEMP = $tmp
-$env:TMP = $tmp
-$env:TMPDIR = $tmp
-$env:PYTHONIOENCODING = 'utf-8'
-& $Gxx -std=c++17 -O2 -static (Join-Path $Cli 'tests\windows_stub.cpp') -o $Stub -lshell32
-if ($LASTEXITCODE -ne 0) { throw 'Compiling the Windows test double failed.' }
-$previousBackend = $env:DST_TEST_BACKEND
-$previousStub = $env:DST_TEST_STUB
-$env:DST_TEST_BACKEND = $Backend
-$env:DST_TEST_STUB = $Stub
-Push-Location -LiteralPath $Cli
-try {
-    & $Python -B -m unittest discover -s tests --verbose
-    if ($LASTEXITCODE -ne 0) { throw "Windows regression suite failed with exit code $LASTEXITCODE" }
-} finally {
-    Pop-Location
-    $env:DST_TEST_STUB = $previousStub
-    $env:DST_TEST_BACKEND = $previousBackend
+. (Join-Path $PSScriptRoot '..\ktech\build-environment.ps1')
+Invoke-InBuildEnvironment {
+    $env:TEMP = $tmp
+    $env:TMP = $tmp
+    $env:TMPDIR = $tmp
+    $env:PYTHONIOENCODING = 'utf-8'
+    Push-Location -LiteralPath $Cli
+    try {
+        & $Gxx -std=c++17 -O2 -static (Join-Path $Cli 'tests\windows_stub.cpp') -o $Stub -lshell32
+        if ($LASTEXITCODE -ne 0) { throw 'Compiling the Windows test double failed.' }
+        $env:DST_TEST_BACKEND = $Backend
+        $env:DST_TEST_STUB = $Stub
+        & $Python -B -m unittest discover -s tests --verbose
+        if ($LASTEXITCODE -ne 0) { throw "Windows regression suite failed with exit code $LASTEXITCODE" }
+    } finally {
+        Pop-Location
+        if ($privateStub) { [IO.File]::Delete($Stub) }
+    }
 }

@@ -1,0 +1,98 @@
+"""Check notice coverage against unpacked preview files, independent of the build OS."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/package"))
+import runtime_notices as runtime
+
+
+class RuntimeNotices(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lib = self.root / "_internal"
+        self.licenses = self.root / "licenses"
+        self.manifest = {"channel": "local-preview", "components": "licenses/components.json"}
+        self.manifest["packages"] = dict.fromkeys(("pyinstaller", "pillow", "pyyaml", "defusedxml"), "1")
+        self.manifest["build_packages"] = dict(self.manifest["packages"], setuptools="2")
+        for name in ("Python.txt", "wheels/pillow/licenses/LICENSE", "wheels/pyyaml/licenses/LICENSE"):
+            self.write(self.licenses / name)
+
+    def write(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+
+    def write_report(self, report):
+        wheels = {name: [] for name in self.manifest["packages"]}
+        (self.licenses / "components.json").write_text(json.dumps({"runtime": report, "wheels": wheels}))
+
+    def collect(self, windows):
+        report = runtime.collect(self.root, windows)
+        self.write_report(report)
+        runtime.verify(self.root, self.manifest, windows)
+        return report
+
+    def test_windows_runtime_and_pending_vendor_terms(self):
+        for name in ("python313.dll", "VCRUNTIME140.dll", "VCRUNTIME140_1.dll", "libcrypto-3-x64.dll",
+                     "libssl-3-x64.dll", "libffi-8.dll", "_decimal.pyd", "_bz2.pyd", "pyexpat.pyd",
+                     "_socket.pyd", "PIL/_imaging.cp313-win_amd64.pyd", "yaml/_yaml.cp313-win_amd64.pyd"):
+            self.write(self.lib / name)
+        report = self.collect(True)
+        self.assertEqual(len(report["files"]), 12)
+        self.assertEqual(report["files"]["_internal/_decimal.pyd"], ["CPython", "mpdecimal"])
+        self.assertIn("OpenSSL-3", report["files"]["_internal/libssl-3-x64.dll"])
+        self.assertTrue(report["components"]["MSVC"]["review_required"])
+        self.assertFalse(report["components"]["MSVC"]["texts"])
+        self.manifest["channel"] = "release"
+        with self.assertRaises(ValueError):
+            runtime.verify(self.root, self.manifest, True)
+
+    def test_wrong_runtime_package_version(self):
+        self.write(self.lib / "python313.dll")
+        self.collect(True)
+        self.manifest["build_packages"]["pillow"] = "2"
+        with self.assertRaisesRegex(ValueError, "package"):
+            runtime.verify(self.root, self.manifest, True)
+
+    def test_mac_dylibs_and_static_extensions(self):
+        self.write(self.lib / "libpython3.13.dylib")
+        self.write(self.lib / "PIL/.dylibs/libjpeg.62.4.0.dylib")
+        self.write(self.lib / "PIL/_imaging.cpython-313-darwin.so")
+        report = self.collect(False)
+        self.assertIn("Expat", report["files"]["_internal/libpython3.13.dylib"])
+        self.assertEqual(report["files"]["_internal/PIL/.dylibs/libjpeg.62.4.0.dylib"], ["pillow"])
+        self.assertNotIn("MSVC", report["components"])
+
+    def test_unknown_native_file_fails_at_collection_and_verification(self):
+        self.write(self.lib / "python313.dll")
+        self.collect(True)
+        for name in ("new.dll", "subdir/_decimal.pyd", "PIL/_new.cp313-win_amd64.pyd"):
+            path = self.lib / name
+            self.write(path)
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, "unmapped"):
+                    runtime.collect(self.root, True)
+                with self.assertRaisesRegex(ValueError, "unmapped"):
+                    runtime.verify(self.root, self.manifest, True)
+            path.unlink()
+
+    def test_archive_missing_record_and_replaced_or_missing_text(self):
+        self.write(self.lib / "python313.dll")
+        self.write(self.lib / "_bz2.pyd")
+        report = self.collect(True)
+        original = (self.licenses / "components.json").read_bytes()
+        del report["files"]["_internal/_bz2.pyd"]
+        self.write_report(report)
+        with self.assertRaises(ValueError):
+            runtime.verify(self.root, self.manifest, True)
+        (self.licenses / "components.json").write_bytes(original)
+        path = self.licenses / report["components"]["bzip2"]["texts"][0]
+        path.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            runtime.verify(self.root, self.manifest, True)
+        path.unlink()
+        with self.assertRaises(ValueError):
+            runtime.verify(self.root, self.manifest, True)

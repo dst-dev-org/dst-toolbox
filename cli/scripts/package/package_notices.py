@@ -10,10 +10,13 @@ import subprocess
 import tarfile
 import tomllib
 
+import runtime_notices
+
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parents[1]
 CRATE = CLI.parent / "scripts/fullmoon-dst"
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
+RUNTIME_WHEELS = runtime_notices.RUNTIME_WHEELS
 NOTICE_NAMES = ("LICENSE", "LICENCE", "COPYING", "UNLICENSE", "NOTICE", "COPYRIGHT")
 
 
@@ -169,8 +172,9 @@ def collect(dest, windows):
         "rust": rust_notices(dest, windows),
         "wheels": {
             package: wheel_notices(package, dest)
-            for package in ("pyinstaller", "pillow", "defusedxml", "pyyaml")
+            for package in RUNTIME_WHEELS
         },
     }
+    report["runtime"] = runtime_notices.collect(dest.parent, windows)
     (dest / "components.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",
                                           encoding="utf-8")

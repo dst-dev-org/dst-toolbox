@@ -20,6 +20,7 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 
 function Invoke-Checked {
     param([string]$FilePath, [string[]]$Arguments)
@@ -61,10 +62,14 @@ try {
 $previous = @{}
 foreach ($name in 'TEMP', 'TMP', 'TMPDIR', 'UV_CACHE_DIR', 'UV_NO_CONFIG', 'PYTHONDONTWRITEBYTECODE',
                   'PYINSTALLER_CONFIG_DIR', 'PYTHONUTF8', 'PYTHONIOENCODING', 'PATH', 'DST_SOURCE_CACHE', 'DST_PYTHON',
-                  'DST_TEST_BACKEND', 'DST_TEST_STUB') {
+                  'DST_TEST_BACKEND', 'DST_TEST_STUB', 'MINGW_ROOT', 'PYTHONHOME', 'PYTHONPATH',
+                  'PYTHONOPTIMIZE', 'PYTHONUSERBASE', 'VIRTUAL_ENV') {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 try {
+    foreach ($name in 'PYTHONHOME', 'PYTHONPATH', 'PYTHONOPTIMIZE', 'PYTHONUSERBASE', 'VIRTUAL_ENV') {
+        Set-Item -LiteralPath "Env:$name" -Value $null
+    }
     $env:TEMP = $tmp
     $env:TMP = $tmp
     $env:TMPDIR = $tmp
@@ -98,26 +103,28 @@ try {
 
     $cli = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
     $ktech = Join-Path $cli 'scripts\ktech'
-    if (-not (Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue)) {
-        [Console]::Error.WriteLine('preflight_toolchain_failed: cargo.exe was not found.')
+    $receipt = Join-Path $PSScriptRoot 'native_receipt.py'
+    try {
+        $env:MINGW_ROOT = & (Join-Path $ktech 'resolve-mingw.ps1')
+        $env:PATH = "$env:MINGW_ROOT\bin;$env:PATH"
+        Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'build_fullmoon.py'), '--probe-windows', $Run)
+    } catch {
+        [Console]::Error.WriteLine("preflight_toolchain_failed: $($_.Exception.Message)")
         exit 74
+    }
+    if ($NativeRun) {
+        $native = [IO.Path]::GetFullPath($NativeRun)
+        Invoke-Checked $venvPython @($receipt, 'reuse', $native, $Run)
+    } else {
+        $native = $Run
+        $started = Invoke-Checked $venvPython @($receipt, 'identity')
     }
     Invoke-Checked $Uv @(
         'pip', 'install', '--python', $venvPython, '--only-binary', ':all:', '--require-hashes',
         '-r', (Join-Path $PSScriptRoot 'requirements-windows.txt')
     )
     $backend = Join-Path $Run 'backend'
-    if ($NativeRun) {
-        $native = (Resolve-Path -LiteralPath $NativeRun).Path
-        New-Item -ItemType Directory -Path $backend | Out-Null
-        foreach ($name in 'ktech.exe', 'krane.exe', 'klei-scml-stage.exe') {
-            Copy-Item -LiteralPath (Join-Path $native "backend\$name") -Destination $backend
-        }
-        foreach ($name in 'src', 'sampler') {
-            New-Item -ItemType Junction -Path (Join-Path $Run $name) -Target (Join-Path $native $name) | Out-Null
-        }
-    } else {
-        $native = $Run
+    if (-not $NativeRun) {
         if ($SourceCache) { $env:DST_SOURCE_CACHE = $SourceCache }
         & (Join-Path $ktech 'build-windows.ps1') -Run $Run -Python $venvPython
         if ($LASTEXITCODE -in 74, 75) { exit $LASTEXITCODE }
@@ -142,11 +149,11 @@ try {
         }
         if (-not $found) { throw "Missing locked source: $name. Supply -SourceCache." }
     }
-    if ($env:MINGW_ROOT) { $env:PATH = "$env:MINGW_ROOT\bin;$env:PATH" }
+    if (-not $NativeRun) { Invoke-Checked $venvPython @($receipt, 'record', $Run, $started) }
     Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'build_fullmoon.py'), $Run)
     Invoke-Checked $venvPython @((Join-Path $ktech 'check_mips.py'), (Join-Path $backend 'ktech.exe'))
     Invoke-Checked $venvPython @((Join-Path $ktech 'check_atlas.py'), $Run)
-    & (Join-Path $PSScriptRoot 'test-windows.ps1') -Backend $backend -Python $venvPython
+    & (Join-Path $PSScriptRoot 'test-windows.ps1') -Backend $backend -Python $venvPython -Gxx "$env:MINGW_ROOT\bin\g++.exe"
     Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'qa_windows.py'), $backend, (Join-Path $Run 'qa.json'))
     $outputDir = Join-Path $Run 'output'
     Invoke-Checked $venvPython @((Join-Path $PSScriptRoot 'bundle.py'), $Run, $outputDir)
